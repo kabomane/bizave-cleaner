@@ -57,7 +57,7 @@ fn run_helper(payload_path: &Path) -> i32 {
     }
     total.finalize_status();
     match serde_json::to_string(&total) {
-        Ok(s) if std::fs::write(result_path(payload_path), s).is_ok() => 0,
+        Ok(s) if std::fs::write(result_path(payload_path), &s).is_ok() => 0,
         _ => 5,
     }
 }
