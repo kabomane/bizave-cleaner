@@ -601,9 +601,15 @@ mod tests {
 
     #[test]
     fn parses_export_list() {
-        let txt = "\u{feff}# Mole Cleanup Preview - 2026\n#\n# How to protect files:\n# 1. Copy any path below\n#\n\n# User temp files (>7d old)\nC:\\Users\\a\\AppData\\Local\\Temp\\x.tmp\nC:\\Users\\a\\AppData\\Local\\Temp\\y.tmp\n\n# uv cache\nC:\\Users\\a\\AppData\\Local\\uv\\cache\n";
-        let txt = txt.trim_start_matches('\u{feff}');
-        let g = parse_clean_list(txt);
+        let base = std::env::temp_dir();
+        let p = |n: &str| base.join(n).display().to_string();
+        let txt = format!(
+            "# Mole Cleanup Preview - 2026\n#\n# How to protect files:\n# 1. Copy any path below\n#\n\n# User temp files (>7d old)\n{}\n{}\nrelative\\ignored.tmp\n\n# uv cache\n{}\n",
+            p("x.tmp"),
+            p("y.tmp"),
+            p("uv")
+        );
+        let g = parse_clean_list(&txt);
         assert_eq!(g.len(), 2);
         assert_eq!(g[0].description, "User temp files (>7d old)");
         assert_eq!(g[0].paths.len(), 2);
