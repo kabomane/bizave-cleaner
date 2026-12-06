@@ -237,6 +237,7 @@ pub fn scan_leftovers(
             is_dir: true,
             root,
             marker: None,
+            keep_parents: false,
         });
     }
 

@@ -18,6 +18,8 @@ export interface CategoryInfo {
 export interface ScanRequest {
   categories: string[];
   projectRoot?: string | null;
+  /** `mole` : analyse complète par Mole ; sinon moteur natif. */
+  engine?: "mole" | null;
 }
 
 export interface ItemSample {
@@ -86,6 +88,7 @@ export interface Settings {
   useTrash: boolean;
   reduceMotion: boolean;
   allowLocalMole: boolean;
+  checkUpdates: boolean;
 }
 
 export interface Operation {
@@ -220,6 +223,30 @@ export interface AppInfo {
   elevated: boolean;
   schemaVersion: number;
   dataDir: string;
+  portable: boolean;
+}
+
+export interface Release {
+  tag: string;
+  version: string;
+  name: string;
+  notes: string;
+  page: string;
+  publishedAt: string;
+}
+
+export interface ComponentStatus {
+  current: string | null;
+  latest: Release | null;
+  updateAvailable: boolean;
+  error: string | null;
+}
+
+export interface UpdateStatus {
+  app: ComponentStatus;
+  mole: ComponentStatus;
+  portable: boolean;
+  checkedAt: number;
 }
 
 export interface AppError {

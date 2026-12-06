@@ -1,6 +1,6 @@
 [package]
 name = "bizave-cleaner"
-version = "0.1.0"
+version = "0.2.0"
 description = "Bizave Cleaner — maintenance et nettoyage local, sans compte ni télémétrie"
 authors = ["Bizave Cleaner contributors"]
 license = "GPL-3.0-or-later"
@@ -28,6 +28,8 @@ thiserror = "2"
 sha2 = "0.10"
 dirs = "6"
 parking_lot = "0.12"
+ureq = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"

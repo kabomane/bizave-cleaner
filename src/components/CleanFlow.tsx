@@ -21,7 +21,7 @@ import { api, pickFolder } from "../lib/api";
 import { CategoryIcon, hueStyle } from "../lib/categories";
 import { formatBytes, formatDuration, formatNumber, splitBytes } from "../lib/format";
 import { useApp, useJob } from "../lib/store";
-import type { ActionResult, CategoryInfo, JobProgress, PlanSummary, Profile } from "../lib/types";
+import type { ActionResult, CategoryInfo, EngineInfo, JobProgress, PlanSummary, Profile } from "../lib/types";
 import {
   AnimatedNumber,
   Badge,
@@ -69,7 +69,7 @@ export function selectedItems(plan: PlanSummary, r: Review): number {
 }
 
 export function PlanList({ plan, review, onChange }: { plan: PlanSummary; review: Review; onChange: (r: Review) => void }) {
-  const { t, lang } = useApp();
+  const { t, lang, catName } = useApp();
   const [open, setOpen] = useState<string | null>(null);
   const max = Math.max(1, ...plan.categories.map((c) => c.totalBytes));
   const sorted = [...plan.categories].sort((a, b) => b.totalBytes - a.totalBytes);
@@ -101,13 +101,13 @@ export function PlanList({ plan, review, onChange }: { plan: PlanSummary; review
                 onKeyDown={(e) => e.key === "Enter" && setOpen(isOpen ? null : c.id)}
                 className="flex cursor-pointer items-center gap-4 px-4 py-3.5"
               >
-                <Checkbox checked={on} onChange={(v) => toggleCat(c.id, v)} disabled={c.itemCount === 0} label={t(`cat.${c.id}.name`)} />
+                <Checkbox checked={on} onChange={(v) => toggleCat(c.id, v)} disabled={c.itemCount === 0} label={catName(c.id)} />
                 <div className="flex size-10 shrink-0 items-center justify-center rounded-xl" style={hueStyle(c.id)}>
                   <CategoryIcon id={c.id} className="size-5" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <span className="truncate font-medium">{t(`cat.${c.id}.name`)}</span>
+                    <span className="truncate font-medium">{catName(c.id)}</span>
                     {c.requiresAdmin && <AdminMark />}
                     {excludedHere > 0 && <Badge tone="neutral">{t("clean.results.excluded", { n: excludedHere })}</Badge>}
                   </div>
@@ -193,7 +193,7 @@ export function ConfirmModal({
   onClose: () => void;
   onConfirm: () => void;
 }) {
-  const { t, lang } = useApp();
+  const { t, lang, catName } = useApp();
   if (!plan) return <Modal open={false} onClose={onClose}>{null}</Modal>;
   const cats = plan.categories.filter((c) => review.included.has(c.id));
   const admin = cats.some((c) => c.requiresAdmin);
@@ -222,7 +222,7 @@ export function ConfirmModal({
         <div className="mt-5 flex flex-wrap gap-1.5">
           {cats.map((c) => (
             <Badge key={c.id} tone="neutral">
-              {t(`cat.${c.id}.name`)}
+              {catName(c.id)}
             </Badge>
           ))}
         </div>
@@ -273,8 +273,8 @@ export function ConfirmModal({
 /* ========================================================= Progress views */
 
 export function ScanningView({ progress, onCancel, title, hint }: { progress: JobProgress | null; onCancel: () => void; title: string; hint: string }) {
-  const { t, lang } = useApp();
-  const label = progress?.message && !progress.message.includes("\\") && !/^\d+$/.test(progress.message) ? t(`cat.${progress.message}.name`) : progress?.message;
+  const { t, lang, catName } = useApp();
+  const label = progress?.message && !progress.message.includes("\\") && !/^\d+$/.test(progress.message) ? catName(progress.message) : progress?.message;
   return (
     <div className="flex flex-col items-center py-14 text-center">
       <ScanOrb>
@@ -413,7 +413,7 @@ function AdminMark() {
 }
 
 function CategoryTile({ c, on, onToggle }: { c: CategoryInfo; on: boolean; onToggle: () => void }) {
-  const { t } = useApp();
+  const { t, catName } = useApp();
   return (
     <Card
       hover
@@ -425,14 +425,14 @@ function CategoryTile({ c, on, onToggle }: { c: CategoryInfo; on: boolean; onTog
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
-          <span className="truncate font-medium">{t(`cat.${c.id}.name`)}</span>
+          <span className="truncate font-medium">{catName(c.id)}</span>
           {c.requiresAdmin && <AdminMark />}
         </div>
         <p className="mt-1 line-clamp-2 text-[12.5px] leading-relaxed text-fg-2" title={t(`cat.${c.id}.desc`)}>
           {t(`cat.${c.id}.desc`)}
         </p>
       </div>
-      <Checkbox checked={on} onChange={onToggle} label={t(`cat.${c.id}.name`)} />
+      <Checkbox checked={on} onChange={onToggle} label={catName(c.id)} />
     </Card>
   );
 }
@@ -452,7 +452,7 @@ function CategorySections({
   setProjectRoot: (p: string) => void;
   group: "clean" | "dev";
 }) {
-  const { t } = useApp();
+  const { t, catName } = useApp();
   const [showHidden, setShowHidden] = useState(false);
   const toggle = (id: string) => {
     const s = new Set(selected);
@@ -464,7 +464,7 @@ function CategorySections({
   const advanced = avail.filter((c) => c.risk === "medium");
   const projects = cats.find((c) => c.needsProjectRoot && c.available);
   const hidden: { id: string; name: string; reason: string }[] = [
-    ...cats.filter((c) => !c.available).map((c) => ({ id: c.id, name: t(`cat.${c.id}.name`), reason: t(`cat.reason.${c.unavailableReason ?? "not_found"}`) })),
+    ...cats.filter((c) => !c.available).map((c) => ({ id: c.id, name: catName(c.id), reason: t(`cat.reason.${c.unavailableReason ?? "not_found"}`) })),
     ...(group === "dev" ? [{ id: "docker", name: t("clean.docker"), reason: t("clean.docker.hint") }] : []),
   ];
 
@@ -507,7 +507,7 @@ function CategorySections({
                   <CategoryIcon id={projects.id} className="size-5" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="font-medium">{t(`cat.${projects.id}.name`)}</div>
+                  <div className="font-medium">{catName(projects.id)}</div>
                   <p className="mt-0.5 truncate text-[12.5px] text-fg-2" title={t("clean.projects.hint")}>
                     {t("clean.projects.hint")}
                   </p>
@@ -535,7 +535,7 @@ function CategorySections({
                   >
                     {projectRoot ? t("clean.projects.change") : t("clean.projects.pick")}
                   </Button>
-                  {projectRoot && <Checkbox checked={selected.has(projects.id)} onChange={() => toggle(projects.id)} label={t(`cat.${projects.id}.name`)} />}
+                  {projectRoot && <Checkbox checked={selected.has(projects.id)} onChange={() => toggle(projects.id)} label={catName(projects.id)} />}
                 </div>
               </Card>
             </motion.div>
@@ -598,6 +598,16 @@ export function CleanFlow({ group }: { group: "clean" | "dev" }) {
   const [profileModal, setProfileModal] = useState(false);
   const [profileName, setProfileName] = useState("");
   const planRef = useRef<string | null>(null);
+  const [mole, setMole] = useState<EngineInfo | null>(null);
+  const [scanEngine, setScanEngine] = useState<"mole" | "native">("native");
+
+  useEffect(() => {
+    if (group !== "clean") return;
+    api
+      .enginesInfo()
+      .then((e) => setMole(e.find((x) => x.id === "mole") ?? null))
+      .catch(() => {});
+  }, [group]);
 
   const load = useCallback(() => {
     setLoadError(null);
@@ -651,6 +661,7 @@ export function CleanFlow({ group }: { group: "clean" | "dev" }) {
       setError(t("clean.projects.required"));
       return;
     }
+    setScanEngine("native");
     setPhase("scanning");
     try {
       const p = await job.run((id) => api.scan(id, { categories: ids, projectRoot }));
@@ -661,6 +672,22 @@ export function CleanFlow({ group }: { group: "clean" | "dev" }) {
       else setError(errorText(e));
     }
   };
+
+  const startMoleScan = async () => {
+    setError(null);
+    setScanEngine("mole");
+    setPhase("scanning");
+    try {
+      const p = await job.run((id) => api.scan(id, { categories: [], engine: "mole" }));
+      showPlan(p);
+    } catch (e) {
+      setPhase("select");
+      if ((e as { code?: string })?.code === "cancelled") toast("info", t("err.cancelled"));
+      else setError(errorText(e));
+    }
+  };
+
+  const moleReady = group === "clean" && !!mole?.available;
 
   const execute = async () => {
     if (!plan) return;
@@ -719,6 +746,46 @@ export function CleanFlow({ group }: { group: "clean" | "dev" }) {
         {phase === "select" && (
           <div>
             {loadError && <ErrorBox text={loadError} onRetry={load} retryLabel={t("common.retry")} />}
+            <AnimatePresence initial={false}>
+              {moleReady && (
+                <motion.div
+                  initial={{ opacity: 0, y: 12, height: 0 }}
+                  animate={{ opacity: 1, y: 0, height: "auto" }}
+                  transition={{ duration: 0.45, ease }}
+                  className="overflow-hidden"
+                >
+                  <Card className="relative mb-8 overflow-hidden p-6">
+                    <div className="pointer-events-none absolute -top-24 -right-16 size-64 rounded-full grad-accent opacity-[0.13] blur-3xl" />
+                    <div className="relative flex items-center gap-5">
+                      <motion.div
+                        initial={{ scale: 0.7, rotate: -8 }}
+                        animate={{ scale: 1, rotate: 0 }}
+                        transition={{ type: "spring", stiffness: 260, damping: 15, delay: 0.1 }}
+                        className="flex size-12 shrink-0 items-center justify-center rounded-2xl grad-accent text-white shadow-card"
+                      >
+                        <Sparkles className="size-6" />
+                      </motion.div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold">{t("clean.mole.title")}</span>
+                          <Badge tone="accent">Mole {mole?.version}</Badge>
+                        </div>
+                        <p className="mt-1 text-[13px] leading-relaxed text-fg-2">{t("clean.mole.desc")}</p>
+                      </div>
+                      <Button variant="primary" size="lg" icon={<ScanSearch className="size-[18px]" />} onClick={startMoleScan}>
+                        {t("clean.mole.go")}
+                      </Button>
+                    </div>
+                  </Card>
+                </motion.div>
+              )}
+            </AnimatePresence>
+            {moleReady && (
+              <div className="mb-1">
+                <SectionTitle>{t("clean.native.title")}</SectionTitle>
+                <p className="-mt-1.5 mb-3 text-[12.5px] text-fg-3">{t("clean.native.hint")}</p>
+              </div>
+            )}
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <select
@@ -787,7 +854,14 @@ export function CleanFlow({ group }: { group: "clean" | "dev" }) {
           </div>
         )}
 
-        {phase === "scanning" && <ScanningView progress={job.progress} onCancel={job.cancel} title={t("clean.scanning")} hint={t("clean.scanning.hint")} />}
+        {phase === "scanning" && (
+          <ScanningView
+            progress={job.progress}
+            onCancel={job.cancel}
+            title={scanEngine === "mole" ? t("clean.mole.scanning") : t("clean.scanning")}
+            hint={scanEngine === "mole" ? t("clean.mole.scanning.hint") : t("clean.scanning.hint")}
+          />
+        )}
 
         {phase === "results" && plan && (
           <div>
@@ -804,6 +878,7 @@ export function CleanFlow({ group }: { group: "clean" | "dev" }) {
                   </div>
                   <div className="mt-1 text-sm text-fg-3">
                     {t("clean.results.total")} · {t("common.items", { n: formatNumber(selectedItems(plan, review), lang) })}
+                    {plan.engine === "mole" && <> · {t("clean.mole.by")}</>}
                   </div>
                 </div>
                 <div className="flex items-center gap-2">

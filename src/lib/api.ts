@@ -19,6 +19,7 @@ import type {
   Settings,
   SystemSnapshot,
   UninstallOutcome,
+  UpdateStatus,
 } from "./types";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -95,4 +96,8 @@ export const api = {
 
   enginesInfo: () => call<EngineInfo[]>("engines_info"),
   molePreview: (jobId: string) => call<MolePreview>("mole_preview", { jobId }),
+
+  checkUpdates: () => call<UpdateStatus>("check_updates"),
+  updateMole: (jobId: string) => call<string>("update_mole", { jobId }),
+  updateApp: (jobId: string) => call<void>("update_app", { jobId }),
 };

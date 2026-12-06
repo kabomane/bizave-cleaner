@@ -28,6 +28,8 @@ pub enum AppError {
     Db(#[from] rusqlite::Error),
     #[error("Entrée/sortie : {0}")]
     Io(#[from] std::io::Error),
+    #[error("Connexion à GitHub impossible : {0}")]
+    Network(String),
     #[error("{0}")]
     Other(String),
 }
@@ -47,6 +49,7 @@ impl AppError {
             AppError::Integrity(_) => "integrity",
             AppError::Db(_) => "db",
             AppError::Io(_) => "io",
+            AppError::Network(_) => "network",
             AppError::Other(_) => "other",
         }
     }

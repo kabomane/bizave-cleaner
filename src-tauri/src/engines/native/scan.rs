@@ -80,6 +80,7 @@ pub fn scan_files(t: &CleanTarget, opts: &ScanOptions, ctx: &JobContext) -> AppR
                     is_dir: false,
                     root: root.clone(),
                     marker: None,
+                    keep_parents: false,
                 });
                 ctx.progress("scan", c.files, 0, c.bytes, Some(t.id.to_string()));
             }
@@ -189,6 +190,7 @@ pub fn scan_projects(t: &CleanTarget, root: &Path, opts: &ScanOptions, ctx: &Job
                         is_dir: true,
                         root: root.clone(),
                         marker,
+                        keep_parents: false,
                     });
                     ctx.progress("scan", items.len() as u64, 0, total, Some(dir.display().to_string()));
                     continue;

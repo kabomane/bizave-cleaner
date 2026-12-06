@@ -73,7 +73,7 @@ impl Exec<'_> {
     fn ok(&mut self, item: &PlanItem) {
         self.result.deleted += 1;
         self.result.freed_bytes += item.size;
-        if !item.is_dir {
+        if !item.is_dir && !item.keep_parents {
             if let Some(parent) = item.path.parent() {
                 let depth = parent.components().count();
                 self.pruned_parents

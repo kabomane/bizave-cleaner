@@ -43,6 +43,9 @@ pub struct ScanRequest {
     pub categories: Vec<String>,
     #[serde(default)]
     pub project_root: Option<String>,
+    /// Moteur demandé : `mole` pour l'analyse complète Mole, sinon moteur natif.
+    #[serde(default)]
+    pub engine: Option<String>,
 }
 
 /// Élément d'un plan : fichier (revalidé par taille/date) ou dossier entier.
@@ -58,6 +61,9 @@ pub struct PlanItem {
     /// Fichier témoin qui doit toujours exister à côté (ex. package.json pour node_modules).
     #[serde(default)]
     pub marker: Option<PathBuf>,
+    /// Ne jamais retirer les dossiers parents devenus vides (racine large, ex. profil).
+    #[serde(default)]
+    pub keep_parents: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -71,11 +71,17 @@ export function HomePage() {
 
   const quickScan = async () => {
     try {
-      const cats = await api.listCategories();
-      const ids = cats.filter((c) => c.group === "clean" && c.available && c.risk === "low" && !c.requiresAdmin).map((c) => c.id);
       if (plan) api.discardPlan(plan.planId).catch(() => {});
       setPlan(null);
-      const p = await job.run((id) => api.scan(id, { categories: ids }));
+      // Mole est le moteur principal quand il est disponible ; sinon le moteur intégré.
+      const engines = await api.enginesInfo().catch(() => []);
+      const useMole = engines.some((e) => e.id === "mole" && e.available);
+      let ids: string[] = [];
+      if (!useMole) {
+        const cats = await api.listCategories();
+        ids = cats.filter((c) => c.group === "clean" && c.available && c.risk === "low" && !c.requiresAdmin).map((c) => c.id);
+      }
+      const p = await job.run((id) => api.scan(id, useMole ? { categories: [], engine: "mole" } : { categories: ids }));
       setPlan(p);
     } catch (e) {
       if ((e as { code?: string })?.code !== "cancelled") toast("error", errorText(e));

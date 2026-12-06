@@ -18,7 +18,7 @@ const KIND_ICON: Record<string, typeof Sparkles> = {
 const tone = (s: string) => (s === "completed" ? "success" : s === "failed" ? "danger" : s === "cancelled" ? "neutral" : "warning") as "success" | "danger" | "neutral" | "warning";
 
 export function HistoryPage() {
-  const { t, lang, errorText, toast } = useApp();
+  const { t, lang, errorText, toast, catName } = useApp();
   const [ops, setOps] = useState<Operation[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<number | null>(null);
@@ -50,7 +50,7 @@ export function HistoryPage() {
     if (o.kind === "uninstall" || o.kind === "leftovers") return o.title || t(`history.kind.${o.kind}`);
     if (o.kind === "maintenance") return t(`system.m.${o.title}`);
     const cats = o.details?.categories ?? [];
-    return cats.length ? cats.map((c) => t(`cat.${c}.name`)).join(", ") : t(`history.kind.${o.kind}`);
+    return cats.length ? cats.map((c) => catName(c)).join(", ") : t(`history.kind.${o.kind}`);
   };
 
   return (

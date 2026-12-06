@@ -48,7 +48,10 @@ let settings: Settings = JSON.parse(localStorage.getItem("bizave.settings") || "
   useTrash: true,
   reduceMotion: false,
   allowLocalMole: false,
+  checkUpdates: true,
 };
+settings = { ...settings, checkUpdates: settings.checkUpdates ?? true };
+let moleVersion = "1.47.0";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const emit = (p: JobProgress) => listeners.forEach((l) => l(p));
@@ -123,6 +126,46 @@ function makeSummary(ids: string[], kind: string, projectRoot?: string | null): 
     schemaVersion: 1,
     engine: "native",
     kind,
+    createdAt: Date.now() / 1000,
+    totalBytes: cats.reduce((a, c) => a + c.totalBytes, 0),
+    totalItems: cats.reduce((a, c) => a + c.itemCount, 0),
+    categories: cats,
+  };
+}
+
+const MOLE_GROUPS: [string, number, number, boolean][] = [
+  ["User temp files (>7d old)", 145, 58.2, false],
+  ["Error reports", 9, 163, true],
+  ["Old log files", 9, 11.2, false],
+  ["Edge Cache", 2, 7.2, true],
+  ["Edge Code Cache", 2, 13.8, true],
+  ["VS Code cache", 19, 1340, true],
+  ["NuGet HTTP cache", 1, 34.9, true],
+  ["Cargo registry cache", 1, 59.1, true],
+  ["OneDrive logs (>7d old)", 29, 1.2, false],
+  ["Steam web cache", 13, 17.8, true],
+];
+
+function moleSummary(): PlanSummary {
+  const cats: CategorySummary[] = MOLE_GROUPS.map(([d, n, mb, isDir]) => ({
+    id: `mole:${d}`,
+    requiresAdmin: false,
+    totalBytes: Math.round(mb * MB),
+    itemCount: n,
+    skippedRecent: 0,
+    skippedInaccessible: 0,
+    forceTrash: false,
+    samples: Array.from({ length: Math.min(n, 8) }, (_, i) => ({
+      path: `C:\\Users\\demo\\AppData\\Local\\${d.split(" ")[0]}\\${isDir ? "Cache_Data" + i : Math.random().toString(36).slice(2, 10) + ".tmp"}`,
+      size: (mb * MB) / n,
+      isDir,
+    })),
+  }));
+  return {
+    planId: Math.random().toString(36).slice(2),
+    schemaVersion: 1,
+    engine: "mole",
+    kind: "clean",
     createdAt: Date.now() / 1000,
     totalBytes: cats.reduce((a, c) => a + c.totalBytes, 0),
     totalItems: cats.reduce((a, c) => a + c.itemCount, 0),
@@ -237,13 +280,18 @@ const engines = (): EngineInfo[] => [
   {
     id: "mole",
     name: "Mole CLI",
-    version: null,
-    available: false,
-    status: "not_bundled",
-    location: null,
+    version: moleVersion,
+    available: true,
+    status: moleVersion === "1.47.0" ? "bundled" : "updated",
+    location: "C:\\Users\\demo\\AppData\\Local\\Bizave Cleaner\\mole",
     license: "GPL-3.0",
-    provenance: null,
-    capabilities: ["clean", "purge", "uninstall", "optimize"].map((id) => ({ id, enabled: false, reason: "no_safe_adapter" })),
+    provenance: { tag: `V${moleVersion}-windows`, version: moleVersion, signer: "CN=Faberon Technology Limited" },
+    capabilities: [
+      { id: "clean", enabled: true, reason: null },
+      { id: "preview_clean", enabled: true, reason: null },
+      { id: "purge", enabled: false, reason: "not_integrated" },
+      { id: "optimize", enabled: false, reason: "not_integrated" },
+    ],
   },
 ];
 
@@ -282,7 +330,7 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, any> = {}): P
 async function handle(cmd: string, a: Record<string, any>): Promise<unknown> {
   switch (cmd) {
     case "app_info":
-      return { version: "0.1.0", platform: "windows", elevated: false, schemaVersion: 1, dataDir: "%APPDATA%\\app.bizave.cleaner" };
+      return { version: "0.2.0", platform: "windows", elevated: false, schemaVersion: 1, dataDir: "%APPDATA%\\app.bizave.cleaner", portable: false };
     case "get_settings":
       return settings;
     case "save_settings":
@@ -296,6 +344,12 @@ async function handle(cmd: string, a: Record<string, any>): Promise<unknown> {
       return categories;
     case "scan": {
       const req = a.request as ScanRequest;
+      if (req.engine === "mole") {
+        await job(a.jobId, "scan", 40, 3200, rnd(1.5, 4) * GB);
+        const s = moleSummary();
+        plans.set(s.planId, s);
+        return s;
+      }
       const dev = req.categories.every((c) => c.startsWith("dev_"));
       await job(a.jobId, "scan", 30, 2200, rnd(0.5, 3) * GB);
       const s = makeSummary(req.categories, dev ? "dev" : "clean", req.projectRoot);
@@ -386,7 +440,41 @@ async function handle(cmd: string, a: Record<string, any>): Promise<unknown> {
       await sleep(400);
       return engines();
     case "mole_preview":
-      throw { code: "unsupported", message: "Mole indisponible (not_bundled)" };
+      await sleep(1500);
+      return {
+        command: "mo clean --dry-run",
+        output: [
+          "Clean Your Windows",
+          "",
+          "Dry Run Mode - Preview only, no deletions",
+          "",
+          "➤ User essentials",
+          "  ○ User temp files (>7d old) (145 items, 58,2MB dry)",
+          "  ○ Error reports (9 items, 163MB dry)",
+          "",
+          "➤ Browser caches",
+          "  ○ Edge Cache (2 items, 7,2MB dry)",
+          "",
+          "Potential space: 3,02GB | Items: 259",
+        ].join("\n"),
+        exitCode: 0,
+        durationMs: 1500,
+      };
+    case "check_updates":
+      await sleep(900);
+      return {
+        app: { current: "0.2.0", latest: { tag: "v0.2.0", version: "0.2.0", name: "Bizave Cleaner 0.2.0", notes: "", page: "https://github.com/kabomane/bizave-cleaner/releases", publishedAt: new Date().toISOString() }, updateAvailable: false, error: null },
+        mole: { current: moleVersion, latest: { tag: "V1.48.0-windows", version: "1.48.0", name: "V1.48.0-windows Clear", notes: "", page: "https://github.com/tw93/Mole/releases/tag/V1.48.0-windows", publishedAt: new Date().toISOString() }, updateAvailable: moleVersion !== "1.48.0", error: null },
+        portable: false,
+        checkedAt: Date.now() / 1000,
+      };
+    case "update_mole":
+      await job(a.jobId, "download", 30, 2600, 4.4 * MB);
+      moleVersion = "1.48.0";
+      return moleVersion;
+    case "update_app":
+      await job(a.jobId, "download", 30, 2600, 4.1 * MB);
+      return null;
     default:
       throw { code: "unsupported", message: `Commande inconnue : ${cmd}` };
   }

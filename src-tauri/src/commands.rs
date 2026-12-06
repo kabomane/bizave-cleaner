@@ -22,6 +22,7 @@ use crate::engines::native::NativeEngine;
 use crate::engines::{MaintenanceEngine, ScanOptions};
 use crate::platforms;
 use crate::system::{self, DiskInfo, Monitor, SystemSnapshot};
+use crate::updates::{self, UpdateStatus};
 
 const PLAN_TTL: Duration = Duration::from_secs(30 * 60);
 
@@ -34,10 +35,11 @@ pub struct AppState {
     pub jobs: JobRegistry,
     pub analyses: Mutex<Vec<Arc<Analysis>>>,
     pub monitor: Mutex<Monitor>,
+    pub portable: bool,
 }
 
 impl AppState {
-    pub fn new(db: Db, resource_dir: Option<PathBuf>, data_dir: PathBuf) -> Self {
+    pub fn new(db: Db, resource_dir: Option<PathBuf>, data_dir: PathBuf, portable: bool) -> Self {
         Self {
             db,
             native: NativeEngine::new(),
@@ -47,11 +49,12 @@ impl AppState {
             jobs: JobRegistry::default(),
             analyses: Mutex::new(Vec::new()),
             monitor: Mutex::new(Monitor::new()),
+            portable,
         }
     }
 
     fn mole(&self) -> MoleEngine {
-        MoleEngine::new(self.resource_dir.clone(), self.db.settings().allow_local_mole)
+        MoleEngine::new(self.resource_dir.clone(), Some(self.data_dir.clone()), self.db.settings().allow_local_mole)
     }
 
     fn store_plan(&self, plan: ActionPlan) -> PlanSummary {
@@ -137,6 +140,7 @@ pub struct AppInfo {
     pub elevated: bool,
     pub schema_version: u32,
     pub data_dir: String,
+    pub portable: bool,
 }
 
 #[tauri::command]
@@ -147,6 +151,7 @@ pub fn app_info(state: State<'_, AppState>) -> AppInfo {
         elevated: platforms::is_elevated(),
         schema_version: SCHEMA_VERSION,
         data_dir: state.data_dir.display().to_string(),
+        portable: state.portable,
     }
 }
 
@@ -190,6 +195,10 @@ pub async fn scan(app: AppHandle, job_id: String, request: ScanRequest) -> AppRe
     let a = app.clone();
     let res = blocking(move || {
         let st = a.state::<AppState>();
+        if request.engine.as_deref() == Some(crate::engines::mole::ENGINE_ID) {
+            let plan = st.mole().scan_clean(&st.exclusions(), &ctx)?;
+            return Ok(st.store_plan(plan));
+        }
         let opts = ScanOptions { exclusions: st.exclusions() };
         let mut plan = st.native.scan(&request, &opts, &ctx)?;
         plan.kind = if request.project_root.is_some()
@@ -464,4 +473,56 @@ pub async fn mole_preview(app: AppHandle, job_id: String) -> AppResult<MolePrevi
     let res = blocking(move || a.state::<AppState>().mole().preview_clean(&ctx)).await;
     app.state::<AppState>().jobs.finish(&job_id);
     res
+}
+
+// ---------------------------------------------------------------------------------------
+// Mises à jour (GitHub Releases)
+// ---------------------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn check_updates(app: AppHandle) -> AppResult<UpdateStatus> {
+    blocking(move || {
+        let st = app.state::<AppState>();
+        Ok(updates::check(st.mole().current_version(), st.portable))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn update_mole(app: AppHandle, job_id: String) -> AppResult<String> {
+    let ctx = make_ctx(&app, &job_id);
+    let a = app.clone();
+    let res = blocking(move || {
+        let st = a.state::<AppState>();
+        let started = now();
+        let version = updates::update_mole(&st.data_dir, &ctx)?;
+        let r = ActionResult::empty("", false);
+        record(&st.db, "update", &format!("Mole {version}"), started, &r, "mole", &[]);
+        Ok(version)
+    })
+    .await;
+    app.state::<AppState>().jobs.finish(&job_id);
+    res
+}
+
+/// Télécharge et vérifie la nouvelle version, lance son installation puis ferme l'application.
+#[tauri::command]
+pub async fn update_app(app: AppHandle, job_id: String) -> AppResult<()> {
+    let ctx = make_ctx(&app, &job_id);
+    let a = app.clone();
+    let res = blocking(move || {
+        let st = a.state::<AppState>();
+        let dir = if st.portable { updates::portable_dir() } else { None };
+        updates::update_app(dir.as_deref(), &ctx)
+    })
+    .await;
+    app.state::<AppState>().jobs.finish(&job_id);
+    if res? {
+        let h = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(800));
+            h.exit(0);
+        });
+    }
+    Ok(())
 }

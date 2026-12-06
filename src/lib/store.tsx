@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { api, isAppError, onProgress } from "./api";
 import { translate, type Key, type Lang } from "./i18n";
 import { uid } from "./format";
-import type { AppInfo, JobProgress, PlanSummary, Settings } from "./types";
+import { categoryName } from "./categories";
+import type { AppInfo, JobProgress, PlanSummary, Settings, UpdateStatus } from "./types";
 
 export type Page = "home" | "clean" | "apps" | "storage" | "system" | "dev" | "history" | "settings";
 
@@ -29,6 +30,12 @@ interface Ctx {
   handoffPlan: PlanSummary | null;
   setHandoffPlan: (p: PlanSummary | null) => void;
   errorText: (e: unknown) => string;
+  /** Nom affichable d'une catégorie (moteur natif ou groupe Mole). */
+  catName: (id: string) => string;
+  /** Dernier résultat de la recherche de mises à jour (GitHub). */
+  updates: UpdateStatus | null;
+  checkingUpdates: boolean;
+  checkUpdates: () => Promise<UpdateStatus | null>;
 }
 
 const AppCtx = createContext<Ctx | null>(null);
@@ -42,6 +49,7 @@ const DEFAULT_SETTINGS: Settings = {
   useTrash: true,
   reduceMotion: false,
   allowLocalMole: false,
+  checkUpdates: true,
 };
 
 export function AppProvider({ children }: { children: ReactNode }) {
@@ -51,10 +59,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [handoffPlan, setHandoffPlan] = useState<PlanSummary | null>(null);
+  const [updates, setUpdates] = useState<UpdateStatus | null>(null);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
 
   useEffect(() => {
-    api.getSettings().then(setSettings).catch(() => {});
+    api
+      .getSettings()
+      .then((s) => {
+        setSettings({ ...DEFAULT_SETTINGS, ...s });
+        // Vérification discrète au démarrage, si l'utilisateur l'autorise.
+        if (s.checkUpdates !== false) {
+          api
+            .checkUpdates()
+            .then(setUpdates)
+            .catch(() => {});
+        }
+      })
+      .catch(() => {});
     api.appInfo().then(setInfo).catch(() => {});
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     const h = (e: MediaQueryListEvent) => setSystemDark(e.matches);
@@ -116,6 +138,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [t],
   );
 
+  const catName = useCallback((id: string) => categoryName(id, lang, t), [lang, t]);
+
+  const checkUpdates = useCallback(async () => {
+    setCheckingUpdates(true);
+    try {
+      const u = await api.checkUpdates();
+      setUpdates(u);
+      return u;
+    } finally {
+      setCheckingUpdates(false);
+    }
+  }, []);
+
   const value = useMemo<Ctx>(
     () => ({
       page,
@@ -133,8 +168,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       handoffPlan,
       setHandoffPlan,
       errorText,
+      catName,
+      updates,
+      checkingUpdates,
+      checkUpdates,
     }),
-    [page, direction, go, settings, updateSettings, lang, t, info, dark, toast, toasts, dismissToast, handoffPlan, errorText],
+    [page, direction, go, settings, updateSettings, lang, t, info, dark, toast, toasts, dismissToast, handoffPlan, errorText, catName, updates, checkingUpdates, checkUpdates],
   );
 
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;

@@ -16,6 +16,8 @@ pub struct Settings {
     pub use_trash: bool,
     pub reduce_motion: bool,
     pub allow_local_mole: bool,
+    /// Interroge GitHub au démarrage pour signaler les nouvelles versions (app et Mole).
+    pub check_updates: bool,
 }
 
 impl Default for Settings {
@@ -27,6 +29,7 @@ impl Default for Settings {
             use_trash: true,
             reduce_motion: false,
             allow_local_mole: false,
+            check_updates: true,
         }
     }
 }

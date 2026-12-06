@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import {
   AppWindow,
+  ArrowDownToLine,
   CheckCircle2,
   Code2,
   Cpu,
@@ -60,6 +61,43 @@ function NavButton({ id, icon: Icon, label }: { id: Page; icon: typeof House; la
   );
 }
 
+function UpdateNotice() {
+  const { t, updates, go } = useApp();
+  const n = updates ? Number(updates.app.updateAvailable) + Number(updates.mole.updateAvailable) : 0;
+  return (
+    <AnimatePresence>
+      {n > 0 && (
+        <motion.button
+          initial={{ opacity: 0, y: 10, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 6, scale: 0.96 }}
+          whileHover={{ y: -1 }}
+          whileTap={{ scale: 0.97 }}
+          transition={spring}
+          onClick={() => go("settings")}
+          className="relative mx-1 mb-1 flex items-center gap-2.5 overflow-hidden rounded-xl border border-accent/30 bg-accent-soft px-3 py-2.5 text-left cursor-pointer"
+        >
+          <motion.span
+            className="flex size-7 shrink-0 items-center justify-center rounded-lg grad-accent text-white"
+            animate={{ y: [0, -2, 0] }}
+            transition={{ repeat: Infinity, duration: 2.2, ease: "easeInOut" }}
+          >
+            <ArrowDownToLine className="size-3.5" />
+          </motion.span>
+          <span className="min-w-0 leading-tight">
+            <span className="block text-[12.5px] font-semibold text-fg">{t("updates.sidebar")}</span>
+            <span className="block truncate text-[11px] text-fg-2">
+              {[updates?.app.updateAvailable && `Bizave ${updates.app.latest?.version}`, updates?.mole.updateAvailable && `Mole ${updates.mole.latest?.version}`]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          </span>
+        </motion.button>
+      )}
+    </AnimatePresence>
+  );
+}
+
 function Sidebar() {
   const { t, info } = useApp();
   return (
@@ -98,6 +136,7 @@ function Sidebar() {
             {t("settings.elevated")}
           </div>
         )}
+        <UpdateNotice />
         <NavButton id="settings" icon={Settings2} label={t("nav.settings")} />
         <div className="flex items-center gap-2 px-3 pt-1 text-[11px] text-fg-3">
           <motion.span

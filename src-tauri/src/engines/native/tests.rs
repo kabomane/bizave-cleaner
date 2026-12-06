@@ -37,7 +37,7 @@ fn scan_lists_files_without_deleting() {
 
     let eng = NativeEngine::with_targets(vec![target("t", &root, TargetMode::Files)]);
     let plan = eng
-        .scan(&ScanRequest { categories: vec!["t".into()], project_root: None }, &ScanOptions::default(), &JobContext::detached())
+        .scan(&ScanRequest { categories: vec!["t".into()], project_root: None, engine: None }, &ScanOptions::default(), &JobContext::detached())
         .unwrap();
     assert_eq!(plan.total_items(), 2);
     assert_eq!(plan.total_bytes(), 150);
@@ -55,7 +55,7 @@ fn execute_only_deletes_plan_items_and_skips_changed() {
     let eng = NativeEngine::with_targets(vec![target("t", &root, TargetMode::Files)]);
     let ctx = JobContext::detached();
     let plan = eng
-        .scan(&ScanRequest { categories: vec!["t".into()], project_root: None }, &ScanOptions::default(), &ctx)
+        .scan(&ScanRequest { categories: vec!["t".into()], project_root: None, engine: None }, &ScanOptions::default(), &ctx)
         .unwrap();
 
     // Modifié après l'analyse → doit être conservé.
@@ -85,7 +85,7 @@ fn exclusions_are_respected() {
     let eng = NativeEngine::with_targets(vec![target("t", &root, TargetMode::Files)]);
     let opts = ScanOptions { exclusions: vec![root.join("keep")] };
     let plan = eng
-        .scan(&ScanRequest { categories: vec!["t".into()], project_root: None }, &opts, &JobContext::detached())
+        .scan(&ScanRequest { categories: vec!["t".into()], project_root: None, engine: None }, &opts, &JobContext::detached())
         .unwrap();
     assert_eq!(plan.total_items(), 1);
 }
@@ -105,7 +105,7 @@ fn project_artifacts_require_marker() {
     let ctx = JobContext::detached();
     let plan = eng
         .scan(
-            &ScanRequest { categories: vec!["p".into()], project_root: Some(proj.display().to_string()) },
+            &ScanRequest { categories: vec!["p".into()], project_root: Some(proj.display().to_string()), engine: None },
             &ScanOptions::default(),
             &ctx,
         )
@@ -131,6 +131,6 @@ fn cancelled_job_stops() {
     fs::write(root.join("a"), b"a").unwrap();
     let eng = NativeEngine::with_targets(vec![target("t", &root, TargetMode::Files)]);
     let ctx = JobContext::new("j".into(), Arc::new(AtomicBool::new(true)), Arc::new(|_: &crate::app_core::jobs::JobProgress| {}));
-    let r = eng.scan(&ScanRequest { categories: vec!["t".into()], project_root: None }, &ScanOptions::default(), &ctx);
+    let r = eng.scan(&ScanRequest { categories: vec!["t".into()], project_root: None, engine: None }, &ScanOptions::default(), &ctx);
     assert!(matches!(r, Err(AppError::Cancelled)));
 }
