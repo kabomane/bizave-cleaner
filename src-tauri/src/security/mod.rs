@@ -33,24 +33,24 @@ pub fn modified_secs(meta: &Metadata) -> Option<u64> {
 /// Forme normalisée pour comparer des chemins (insensible à la casse sous Windows).
 pub fn norm(p: &Path) -> String {
     let mut s = p.to_string_lossy().replace('/', "\\");
-    if let Some(rest) = s.strip_prefix(r"\?\UNC\") {
-        s = format!(r"\{}", rest);
-    } else if let Some(rest) = s.strip_prefix(r"\?\") {
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        s = format!(r"\\{}", rest);
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
         s = rest.to_string();
     }
-    while s.len() > 3 && s.ends_with('\') {
+    while s.len() > 3 && s.ends_with('\\') {
         s.pop();
     }
     if cfg!(windows) {
         s.to_lowercase()
     } else {
-        s.replace('\', "/")
+        s.replace('\\', "/")
     }
 }
 
 fn sep() -> char {
     if cfg!(windows) {
-        '\'
+        '\\'
     } else {
         '/'
     }
