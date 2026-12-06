@@ -29,13 +29,13 @@ pub fn run() {
                 updates::cleanup_after_update(dir);
             }
             let data_dir = match &portable {
-                Some(dir) => dir.join("data"),
-                None => app.path().app_data_dir()?,
+                Some(dir) => engines::mole::plain_path(&dir.join("data")),
+                None => engines::mole::plain_path(&app.path().app_data_dir()?),
             };
             std::fs::create_dir_all(&data_dir)?;
             let db = data::Db::open(&data_dir.join("bizave.db"))
                 .map_err(|e| Box::<dyn std::error::Error>::from(e.to_string()))?;
-            let resource_dir = app.path().resource_dir().ok();
+            let resource_dir = app.path().resource_dir().ok().map(|p| engines::mole::plain_path(&p));
             app.manage(commands::AppState::new(db, resource_dir, data_dir, portable.is_some()));
             Ok(())
         })

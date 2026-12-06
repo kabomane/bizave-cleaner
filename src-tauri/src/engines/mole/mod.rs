@@ -126,6 +126,19 @@ pub fn cmp_versions(a: &str, b: &str) -> std::cmp::Ordering {
     std::cmp::Ordering::Equal
 }
 
+/// Retire le préfixe de chemin étendu `\\?\` que Windows renvoie pour le dossier de
+/// l'exécutable : PowerShell 5.1 (et donc Mole) ne sait pas le traiter.
+pub fn plain_path(p: &Path) -> PathBuf {
+    let s = p.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        p.to_path_buf()
+    }
+}
+
 /// Échappe une chaîne pour un littéral PowerShell entre apostrophes.
 pub fn ps_quote(s: &str) -> String {
     let mut out = String::from("'");
@@ -153,8 +166,10 @@ pub fn run_powershell(
     timeout: Duration,
     ctx: Option<&JobContext>,
 ) -> AppResult<(String, Option<i32>, u64)> {
+    // Messages de PowerShell en UTF-8 (sinon page de code OEM : accents illisibles).
+    let script = format!("try {{ [Console]::OutputEncoding = [Text.Encoding]::UTF8 }} catch {{}}; {script}");
     let mut cmd = Command::new(powershell());
-    cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
+    cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &script])
         .env("NO_COLOR", "1")
         .env("TERM", "dumb")
         .stdin(Stdio::null())
@@ -208,7 +223,11 @@ pub fn run_powershell(
 
 impl MoleEngine {
     pub fn new(resource_dir: Option<PathBuf>, data_dir: Option<PathBuf>, allow_local: bool) -> Self {
-        Self { resource_dir, data_dir, allow_local }
+        Self {
+            resource_dir: resource_dir.map(|p| plain_path(&p)),
+            data_dir: data_dir.map(|p| plain_path(&p)),
+            allow_local,
+        }
     }
 
     fn bundled_dir(&self) -> Option<PathBuf> {
@@ -592,6 +611,13 @@ mod tests {
         assert_eq!(cmp_versions("1.48.0", "1.9.0"), Greater);
         assert_eq!(cmp_versions("V1.48.0-windows", "1.48.0"), Equal);
         assert_eq!(cmp_versions("v0.1.0", "0.2.0"), Less);
+    }
+
+    #[test]
+    fn strips_extended_path_prefix() {
+        assert_eq!(plain_path(Path::new(r"\\?\C:\Users\a\mole")), PathBuf::from(r"C:\Users\a\mole"));
+        assert_eq!(plain_path(Path::new(r"\\?\UNC\srv\share\mole")), PathBuf::from(r"\\srv\share\mole"));
+        assert_eq!(plain_path(Path::new(r"C:\x")), PathBuf::from(r"C:\x"));
     }
 
     #[test]
