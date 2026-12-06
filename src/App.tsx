@@ -9,21 +9,23 @@ import { SettingsPage } from "./pages/Settings";
 import { StoragePage } from "./pages/Storage";
 import { SystemPage } from "./pages/System";
 
+// Éléments stables : chaque page visitée reste montée, avec son état.
+const PAGES = {
+  home: <HomePage />,
+  clean: <CleanPage />,
+  apps: <AppsPage />,
+  storage: <StoragePage />,
+  system: <SystemPage />,
+  dev: <DevPage />,
+  history: <HistoryPage />,
+  settings: <SettingsPage />,
+};
+
 function Router() {
-  const { page, settings } = useApp();
-  const view = {
-    home: <HomePage />,
-    clean: <CleanPage />,
-    apps: <AppsPage />,
-    storage: <StoragePage />,
-    system: <SystemPage />,
-    dev: <DevPage />,
-    history: <HistoryPage />,
-    settings: <SettingsPage />,
-  }[page];
+  const { settings } = useApp();
   return (
     <MotionConfig reducedMotion={settings.reduceMotion ? "always" : "user"}>
-      <AppLayout>{view}</AppLayout>
+      <AppLayout pages={PAGES} />
     </MotionConfig>
   );
 }

@@ -283,8 +283,13 @@ pub fn is_elevated() -> bool {
 
 /// Lance un exécutable via ShellExecuteEx (déclenche UAC avec le verbe `runas`) et attend sa fin.
 pub fn shell_execute_wait(file: &Path, params: &str, verb: &str, hidden: bool) -> AppResult<i32> {
+    shell_execute_wait_pid(file, params, verb, hidden).map(|(code, _)| code)
+}
+
+/// Comme `shell_execute_wait`, et renvoie aussi l'identifiant du processus lancé.
+pub fn shell_execute_wait_pid(file: &Path, params: &str, verb: &str, hidden: bool) -> AppResult<(i32, u32)> {
     use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject, INFINITE};
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, GetProcessId, WaitForSingleObject, INFINITE};
     use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
     use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
 
@@ -302,11 +307,12 @@ pub fn shell_execute_wait(file: &Path, params: &str, verb: &str, hidden: bool) -
         if ShellExecuteExW(&mut info) == 0 || info.hProcess.is_null() {
             return Err(AppError::ElevationFailed);
         }
+        let pid = GetProcessId(info.hProcess);
         WaitForSingleObject(info.hProcess, INFINITE);
         let mut code = 1u32;
         GetExitCodeProcess(info.hProcess, &mut code);
         CloseHandle(info.hProcess);
-        Ok(code as i32)
+        Ok((code as i32, pid))
     }
 }
 

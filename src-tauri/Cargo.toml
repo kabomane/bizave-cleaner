@@ -1,6 +1,6 @@
 [package]
 name = "bizave-cleaner"
-version = "0.2.1"
+version = "0.2.2"
 description = "Bizave Cleaner — maintenance et nettoyage local, sans compte ni télémétrie"
 authors = ["Bizave Cleaner contributors"]
 license = "GPL-3.0-or-later"

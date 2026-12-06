@@ -1,6 +1,10 @@
+use std::collections::HashSet;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
+use std::time::{Duration, Instant};
+
+use sysinfo::{Pid, ProcessesToUpdate, System};
 
 use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY};
 use winreg::RegKey;
@@ -150,17 +154,74 @@ pub fn uninstall(id: &str) -> AppResult<UninstallOutcome> {
     if !args.is_empty() {
         cmd.raw_arg(&args);
     }
-    let exit_code = match cmd.spawn() {
-        Ok(mut child) => child.wait()?.code(),
+    let t0 = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs().saturating_sub(2))
+        .unwrap_or(0);
+    let (exit_code, pid) = match cmd.spawn() {
+        Ok(mut child) => {
+            let pid = child.id();
+            (child.wait()?.code(), pid)
+        }
         Err(e) if e.raw_os_error() == Some(ERROR_ELEVATION_REQUIRED) => {
-            Some(platforms::shell_execute_wait(&exe, &args, "runas", false)?)
+            let (code, pid) = platforms::shell_execute_wait_pid(&exe, &args, "runas", false)?;
+            (Some(code), pid)
         }
         Err(e) => return Err(e.into()),
     };
-    // Certains désinstalleurs se relancent dans un autre processus : on vérifie le registre.
-    std::thread::sleep(std::time::Duration::from_millis(800));
-    let still_installed = open_by_id(id).is_ok();
+    // Beaucoup de désinstalleurs (NSIS, Inno Setup…) se recopient dans %TEMP%, relancent cette
+    // copie puis se ferment aussitôt : le vrai travail se fait après. On attend donc la fin de
+    // tous les processus qu'ils ont lancés, puis on laisse au registre le temps d'être mis à jour.
+    wait_descendants(pid, t0, || open_by_id(id).is_err());
+    let still_installed = wait_registry_gone(id, Duration::from_secs(8));
     Ok(UninstallOutcome { exit_code, still_installed })
+}
+
+/// Attend la fin des processus lancés (directement ou non) par `root`, même s'il est déjà terminé :
+/// Windows conserve l'identifiant du parent dans chaque processus ; seuls les processus
+/// démarrés après le lancement comptent (un identifiant peut être réutilisé).
+/// S'arrête dès que `done` est vrai (application retirée du registre) : un désinstalleur qui
+/// ouvre une page web à la fin ne bloque pas l'attente.
+fn wait_descendants(root: u32, started_after: u64, done: impl Fn() -> bool) {
+    let mut sys = System::new();
+    let mut tracked: HashSet<u32> = HashSet::from([root]);
+    let alive = |sys: &mut System, tracked: &mut HashSet<u32>| -> bool {
+        sys.refresh_processes(ProcessesToUpdate::All, true);
+        // Ajoute les enfants des processus suivis, jusqu'à stabilité.
+        loop {
+            let before = tracked.len();
+            for (pid, p) in sys.processes() {
+                if p.start_time() >= started_after && p.parent().is_some_and(|pp| tracked.contains(&pp.as_u32())) {
+                    tracked.insert(pid.as_u32());
+                }
+            }
+            if tracked.len() == before {
+                break;
+            }
+        }
+        tracked.iter().any(|p| *p != root && sys.process(Pid::from_u32(*p)).is_some())
+    };
+    // Laisse un éventuel relais démarrer, puis attend : le désinstalleur a son interface et
+    // l'utilisateur peut prendre son temps (limite de sécurité : 30 minutes).
+    std::thread::sleep(Duration::from_millis(400));
+    let limit = Instant::now() + Duration::from_secs(30 * 60);
+    while !done() && Instant::now() < limit && alive(&mut sys, &mut tracked) {
+        std::thread::sleep(Duration::from_millis(700));
+    }
+}
+
+/// Vrai si l'application est encore déclarée dans le registre après `grace`.
+fn wait_registry_gone(id: &str, grace: Duration) -> bool {
+    let until = Instant::now() + grace;
+    loop {
+        if open_by_id(id).is_err() {
+            return false;
+        }
+        if Instant::now() >= until {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
 }
 
 const GENERIC_NAMES: &[&str] = &[

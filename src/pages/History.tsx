@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AnimatedNumber, Badge, Button, Card, EmptyState, ErrorBox, Item, Modal, PageHeader, Skeleton, Stagger, cx, ease, spring } from "../components/ui";
 import { api } from "../lib/api";
 import { formatBytes, formatDate, formatDuration, formatNumber } from "../lib/format";
+import { useOnReactivate } from "../lib/page";
 import { useApp } from "../lib/store";
 import type { Operation } from "../lib/types";
 
@@ -32,6 +33,8 @@ export function HistoryPage() {
     });
   }, [errorText]);
   useEffect(load, [load]);
+  // Les opérations faites ailleurs apparaissent en revenant sur l'historique.
+  useOnReactivate(load);
 
   const clear = async () => {
     try {

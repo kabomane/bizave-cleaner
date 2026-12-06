@@ -14,8 +14,9 @@ import {
   Sparkles,
   XCircle,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { isDesktop } from "../lib/api";
+import { PageActiveContext } from "../lib/page";
 import { useApp, type Page } from "../lib/store";
 import { cx, ease, spring } from "../components/ui";
 
@@ -184,8 +185,35 @@ function Toasts() {
   );
 }
 
-export function AppLayout({ children }: { children: ReactNode }) {
+const pageVariants = {
+  enter: { opacity: 0 },
+  // Images clés explicites : l'entrée part toujours de la même pose, que la page soit
+  // nouvelle ou qu'elle redevienne visible.
+  center: (d: number) => ({
+    opacity: [0, 1],
+    y: [d * 18, 0],
+    scale: [0.992, 1],
+    filter: ["blur(8px)", "blur(0px)"],
+    transition: { duration: 0.34, ease },
+    transitionEnd: { filter: "none" },
+  }),
+  hidden: { opacity: 0, transition: { duration: 0 } },
+};
+
+export function AppLayout({ pages }: { pages: Record<Page, ReactNode> }) {
   const { page, direction, t } = useApp();
+  const [visited, setVisited] = useState<Page[]>([page]);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const scrollPos = useRef<Partial<Record<Page, number>>>({});
+
+  useEffect(() => setVisited((v) => (v.includes(page) ? v : [...v, page])), [page]);
+
+  // Chaque page retrouve sa position de défilement.
+  useLayoutEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = scrollPos.current[page] ?? 0;
+  }, [page]);
+
+  const shown = visited.includes(page) ? visited : [...visited, page];
   return (
     <div className="flex h-full">
       <Sidebar />
@@ -201,25 +229,29 @@ export function AppLayout({ children }: { children: ReactNode }) {
             {t("demo.banner")}
           </motion.div>
         )}
-        <div className="scroll-area relative flex-1">
-          <AnimatePresence mode="wait" custom={direction}>
-            <motion.div
-              key={page}
-              custom={direction}
-              variants={{
-                enter: (d: number) => ({ opacity: 0, y: d * 18, filter: "blur(8px)", scale: 0.992 }),
-                center: { opacity: 1, y: 0, filter: "blur(0px)", scale: 1 },
-                exit: (d: number) => ({ opacity: 0, y: d * -12, filter: "blur(6px)", scale: 0.996 }),
-              }}
-              initial="enter"
-              animate="center"
-              exit="exit"
-              transition={{ duration: 0.34, ease }}
-              className="mx-auto w-full max-w-[1120px] px-9 pt-8 pb-14"
-            >
-              {children}
-            </motion.div>
-          </AnimatePresence>
+        <div
+          ref={scrollRef}
+          className="scroll-area relative flex-1"
+          onScroll={(e) => (scrollPos.current[page] = e.currentTarget.scrollTop)}
+        >
+          {shown.map((id) => {
+            const active = id === page;
+            return (
+              <PageActiveContext.Provider key={id} value={active}>
+                <motion.div
+                  custom={direction}
+                  variants={pageVariants}
+                  initial="enter"
+                  animate={active ? "center" : "hidden"}
+                  style={{ display: active ? undefined : "none" }}
+                  aria-hidden={!active}
+                  className="mx-auto w-full max-w-[1120px] px-9 pt-8 pb-14"
+                >
+                  {pages[id]}
+                </motion.div>
+              </PageActiveContext.Provider>
+            );
+          })}
         </div>
       </main>
       <Toasts />

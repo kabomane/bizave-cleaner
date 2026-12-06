@@ -1,11 +1,11 @@
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowDownToLine, Check, Cpu, Eye, FolderPlus, Languages, Lock, Monitor, Moon, RefreshCw, ShieldCheck, Sun, Trash2, X } from "lucide-react";
+import { ArrowDownToLine, Check, ChevronDown, Clock, Cpu, FolderPlus, Languages, Lock, Monitor, Moon, RefreshCw, ShieldCheck, Sun, Trash2, WandSparkles, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Badge, Button, Card, IconButton, Item, Modal, PageHeader, ProgressBar, Segmented, SectionTitle, Skeleton, Stagger, Toggle, cx } from "../components/ui";
+import { Badge, Button, Card, IconButton, Item, Modal, PageHeader, ProgressBar, Segmented, SectionTitle, Skeleton, Stagger, Toggle, cx, ease, spring } from "../components/ui";
 import { api, pickFolder } from "../lib/api";
 import { useApp, useJob } from "../lib/store";
 import { formatBytes, formatRelative } from "../lib/format";
-import type { ComponentStatus, EngineInfo, JobProgress, MolePreview, Profile } from "../lib/types";
+import type { ComponentStatus, EngineInfo, JobProgress, Profile } from "../lib/types";
 
 function Row({ title, desc, children }: { title: string; desc?: string; children: ReactNode }) {
   return (
@@ -16,6 +16,92 @@ function Row({ title, desc, children }: { title: string; desc?: string; children
       </div>
       <div className="shrink-0">{children}</div>
     </div>
+  );
+}
+
+function EngineCard({ engine: e, children }: { engine: EngineInfo; children?: ReactNode }) {
+  const { t } = useApp();
+  const [open, setOpen] = useState(false);
+  const mole = e.id === "mole";
+  const does = t(`settings.engine.${e.id}.does`).split("|");
+  const later = mole ? t("settings.engine.mole.later").split("|") : [];
+  const Icon = mole ? WandSparkles : Cpu;
+  return (
+    <Card className="overflow-hidden">
+      <motion.button
+        onClick={() => setOpen((o) => !o)}
+        whileTap={{ scale: 0.995 }}
+        aria-expanded={open}
+        className="flex w-full items-center gap-3.5 px-5 py-4 text-left transition-colors hover:bg-surface-2/60 cursor-pointer"
+      >
+        <div className={cx("flex size-10 shrink-0 items-center justify-center rounded-xl", e.available ? "bg-accent-soft text-accent" : "bg-surface-3 text-fg-3")}>
+          <Icon className="size-5" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className="font-semibold">{mole ? "Mole" : "Bizave"}</span>
+            {e.available ? (
+              <span className="flex items-center gap-1.5 text-xs text-success">
+                <span className="size-1.5 rounded-full bg-success" />
+                {t("settings.engine.ready")}
+              </span>
+            ) : (
+              <Badge tone={e.status === "integrity_failed" ? "danger" : "neutral"}>{t(`settings.engine.status.${e.status}`)}</Badge>
+            )}
+          </div>
+          <p className="mt-0.5 text-xs text-fg-2">{t(`settings.engine.${e.id}.short`)}</p>
+        </div>
+        <motion.span animate={{ rotate: open ? 180 : 0 }} transition={spring} className="text-fg-3">
+          <ChevronDown className="size-4" />
+        </motion.span>
+      </motion.button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.28, ease }}
+            className="overflow-hidden"
+          >
+            <div className="border-t border-line px-5 py-4">
+              <div className="text-[11px] font-semibold tracking-wide text-fg-3 uppercase">{t("settings.engine.does")}</div>
+              <ul className="mt-2.5 flex flex-col gap-2">
+                {does.map((d, i) => (
+                  <motion.li
+                    key={d}
+                    initial={{ opacity: 0, x: -6 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ delay: 0.05 + i * 0.04, duration: 0.25, ease }}
+                    className="flex items-start gap-2.5 text-[13px]"
+                  >
+                    <Check className="mt-0.5 size-3.5 shrink-0 text-success" />
+                    {d}
+                  </motion.li>
+                ))}
+                {later.map((d, i) => (
+                  <motion.li
+                    key={d}
+                    initial={{ opacity: 0, x: -6 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ delay: 0.05 + (does.length + i) * 0.04, duration: 0.25, ease }}
+                    className="flex items-center gap-2.5 text-[13px] text-fg-3"
+                  >
+                    <Clock className="size-3.5 shrink-0" />
+                    {d}
+                    <Badge>{t("settings.engine.soon")}</Badge>
+                  </motion.li>
+                ))}
+              </ul>
+              <div className="mt-4 text-[11px] text-fg-3">
+                {[e.version && `${t("settings.engine.version")} ${e.version}`, `${t("settings.engine.license")} ${e.license}`].filter(Boolean).join(" · ")}
+              </div>
+              {children}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </Card>
   );
 }
 
@@ -189,12 +275,9 @@ function UpdatesSection({ onMoleUpdated }: { onMoleUpdated: () => void }) {
 }
 
 export function SettingsPage() {
-  const { t, settings, updateSettings, info, toast, errorText, catName } = useApp();
+  const { t, settings, updateSettings, info, toast, catName } = useApp();
   const [engines, setEngines] = useState<EngineInfo[] | null>(null);
   const [profiles, setProfiles] = useState<Profile[]>([]);
-  const [preview, setPreview] = useState<MolePreview | null>(null);
-  const [previewOpen, setPreviewOpen] = useState(false);
-  const job = useJob();
 
   const loadEngines = () => {
     setEngines(null);
@@ -213,17 +296,6 @@ export function SettingsPage() {
   const addExclusion = async () => {
     const f = await pickFolder();
     if (f && !settings.exclusions.includes(f)) save({ exclusions: [...settings.exclusions, f] });
-  };
-
-  const runPreview = async () => {
-    setPreview(null);
-    setPreviewOpen(true);
-    try {
-      setPreview(await job.run((id) => api.molePreview(id)));
-    } catch (e) {
-      setPreviewOpen(false);
-      toast("error", errorText(e));
-    }
   };
 
   return (
@@ -344,63 +416,18 @@ export function SettingsPage() {
           ) : (
             <div className="flex flex-col gap-3">
               {engines.map((e) => (
-                <Card key={e.id} className="p-5">
-                  <div className="flex items-start gap-3.5">
-                    <div className={cx("flex size-10 items-center justify-center rounded-xl", e.available ? "bg-success-soft text-success" : "bg-surface-3 text-fg-3")}>
-                      <Cpu className="size-5" />
+                <EngineCard key={e.id} engine={e}>
+                  {e.id === "mole" && (
+                    <div className="mt-4 flex items-center justify-between gap-6 border-t border-line pt-4">
+                      <div>
+                        <div className="text-[11px] font-semibold tracking-wide text-fg-3 uppercase">{t("settings.engine.advanced")}</div>
+                        <div className="mt-1 text-sm font-medium">{t("settings.engine.allowLocal")}</div>
+                        <div className="mt-0.5 text-xs text-fg-3">{t("settings.engine.allowLocal.desc")}</div>
+                      </div>
+                      <Toggle checked={settings.allowLocalMole} onChange={(v) => save({ allowLocalMole: v })} label={t("settings.engine.allowLocal")} />
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold">{e.name}</span>
-                        {e.version && <span className="text-xs text-fg-3">{e.version}</span>}
-                        <Badge tone={e.available ? "success" : e.status === "integrity_failed" ? "danger" : "neutral"}>{t(`settings.engine.status.${e.status}`)}</Badge>
-                      </div>
-                      {e.id === "native" && <p className="mt-1 text-xs text-fg-2">{t("settings.engine.native")}</p>}
-                      {e.id === "mole" && e.available && <p className="mt-1 text-xs text-fg-2">{t("settings.engine.mole")}</p>}
-                      <div className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-xs">
-                        <span className="text-fg-3">{t("settings.engine.license")}</span>
-                        <span>{e.license}</span>
-                        {e.location && (
-                          <>
-                            <span className="text-fg-3">{t("settings.engine.location")}</span>
-                            <span className="selectable truncate font-mono">{e.location}</span>
-                          </>
-                        )}
-                        {typeof e.provenance?.tag === "string" && (
-                          <>
-                            <span className="text-fg-3">{t("settings.engine.tag")}</span>
-                            <span className="selectable font-mono">{e.provenance.tag as string}</span>
-                          </>
-                        )}
-                      </div>
-                      <div className="mt-3 flex flex-wrap gap-1.5">
-                        {e.capabilities.map((c) => (
-                          <span key={c.id} title={c.reason ? t(`settings.engine.cap.reason.${c.reason}`) : undefined}>
-                            <Badge tone={c.enabled ? "accent" : "neutral"} icon={c.enabled ? <Check className="size-3" /> : <X className="size-3" />}>
-                              {c.id}
-                            </Badge>
-                          </span>
-                        ))}
-                      </div>
-                      {e.id === "mole" && (
-                        <>
-                          <div className="mt-4 flex flex-wrap items-center gap-3">
-                            <Button size="sm" variant="subtle" icon={<Eye className="size-3.5" />} disabled={!e.available} onClick={runPreview}>
-                              {t("settings.engine.preview")}
-                            </Button>
-                          </div>
-                          <div className="mt-4 flex items-center justify-between gap-6 border-t border-line pt-4">
-                            <div>
-                              <div className="text-sm font-medium">{t("settings.engine.allowLocal")}</div>
-                              <div className="mt-0.5 text-xs text-fg-3">{t("settings.engine.allowLocal.desc")}</div>
-                            </div>
-                            <Toggle checked={settings.allowLocalMole} onChange={(v) => save({ allowLocalMole: v })} label={t("settings.engine.allowLocal")} />
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </Card>
+                  )}
+                </EngineCard>
               ))}
             </div>
           )}
@@ -433,27 +460,6 @@ export function SettingsPage() {
           </Card>
         </Item>
       </Stagger>
-
-      <Modal open={previewOpen} onClose={() => !job.running && setPreviewOpen(false)} width={760} dismissable={!job.running}>
-        <div className="p-7">
-          <h2 className="text-lg font-semibold">{t("settings.engine.preview.title")}</h2>
-          <p className="mt-1 text-xs text-fg-3">{t("settings.engine.preview.hint")}</p>
-          {!preview ? (
-            <div className="mt-6">
-              <ProgressBar indeterminate />
-              <div className="mt-4 flex justify-end">
-                <Button size="sm" variant="ghost" onClick={job.cancel}>
-                  {t("common.cancel")}
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <pre className="selectable scroll-area mt-4 max-h-[60vh] rounded-xl border border-line bg-surface-2 p-4 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap">
-              {preview.output || "—"}
-            </pre>
-          )}
-        </div>
-      </Modal>
     </>
   );
 }

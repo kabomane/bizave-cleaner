@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { AnimatedNumber, Button, Card, Item, PageHeader, Ring, Skeleton, Sparkline, Stagger, SectionTitle, ease } from "../components/ui";
 import { api } from "../lib/api";
 import { formatBytes, formatUptime } from "../lib/format";
+import { usePageActive } from "../lib/page";
 import { useApp } from "../lib/store";
 import type { SystemSnapshot } from "../lib/types";
 
@@ -23,7 +24,9 @@ export function SystemPage() {
   const [txHist, setTxHist] = useState<number[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
 
+  const active = usePageActive();
   useEffect(() => {
+    if (!active) return; // page masquée : pas de rafraîchissement
     let alive = true;
     let n = 0;
     const tick = () =>
@@ -43,7 +46,7 @@ export function SystemPage() {
       alive = false;
       clearInterval(id);
     };
-  }, []);
+  }, [active]);
 
   const run = async (id: string) => {
     setBusy(id);

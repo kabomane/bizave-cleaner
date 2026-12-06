@@ -3,7 +3,7 @@ import { AppWindow, ExternalLink, PackageX, RefreshCw, Search, Trash2 } from "lu
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ConfirmModal, PlanList, ReportView, type Review } from "../components/CleanFlow";
 import { Badge, Button, Card, EmptyState, ErrorBox, IconButton, Modal, Notice, PageHeader, ProgressBar, Segmented, Skeleton, SuccessMark, Swap, cx, ease } from "../components/ui";
-import { api } from "../lib/api";
+import { api, isAppError } from "../lib/api";
 import { formatBytes, formatNumber } from "../lib/format";
 import { useApp, useJob } from "../lib/store";
 import type { ActionResult, AppEntry, PlanSummary } from "../lib/types";
@@ -35,6 +35,7 @@ export function AppsPage() {
   const [review, setReview] = useState<Review>({ included: new Set(), excluded: new Set() });
   const [confirmLeft, setConfirmLeft] = useState(false);
   const [result, setResult] = useState<ActionResult | null>(null);
+  const [checking, setChecking] = useState(false);
   const job = useJob();
 
   const load = useCallback(() => {
@@ -64,9 +65,32 @@ export function AppsPage() {
   const close = () => {
     if (step === "running" || step === "leftovers-exec" || step === "leftovers-scan") return;
     if (plan) api.discardPlan(plan.planId).catch(() => {});
+    // Après une tentative de désinstallation, la liste est relue pour refléter l'état réel.
+    const tried = step !== "confirm";
     setTarget(null);
-    if (removed) load();
+    if (removed) setApps((l) => l?.filter((a) => a.id !== target?.id) ?? l);
+    if (tried) refresh();
     setRemoved(false);
+  };
+
+  /** Relit la liste sans l'effacer (pas de squelette) ; renvoie la nouvelle liste. */
+  const refresh = async () => {
+    try {
+      const l = await api.listApps();
+      setApps(l);
+      return l;
+    } catch {
+      return null;
+    }
+  };
+
+  const recheck = async () => {
+    if (!target) return;
+    setChecking(true);
+    const l = await refresh();
+    setChecking(false);
+    if (l && !l.some((a) => a.id === target.id)) setRemoved(true);
+    else toast("info", t("apps.notRemoved", { name: target.name }));
   };
 
   const uninstall = async () => {
@@ -77,6 +101,15 @@ export function AppsPage() {
       setRemoved(!out.stillInstalled);
       setStep("outcome");
     } catch (e) {
+      if (isAppError(e) && e.code === "not_found") {
+        // Déjà désinstallée (liste pas encore à jour) : on la retire simplement.
+        toast("info", t("apps.alreadyGone", { name: target.name }));
+        setApps((l) => l?.filter((a) => a.id !== target.id) ?? l);
+        setTarget(null);
+        setStep("confirm");
+        refresh();
+        return;
+      }
       toast("error", errorText(e));
       setStep("confirm");
     }
@@ -250,6 +283,11 @@ export function AppsPage() {
                     <Button variant="ghost" onClick={close}>
                       {t("common.close")}
                     </Button>
+                    {!removed && (
+                      <Button variant="subtle" icon={<RefreshCw className={cx("size-4", checking && "animate-spin")} />} disabled={checking} onClick={recheck}>
+                        {t("apps.recheck")}
+                      </Button>
+                    )}
                     {removed && (
                       <Button variant="primary" icon={<Search className="size-4" />} onClick={scanLeftovers}>
                         {t("apps.leftovers.scan")}

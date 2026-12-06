@@ -625,14 +625,21 @@ export function CleanFlow({ group }: { group: "clean" | "dev" }) {
   useEffect(load, [load]);
   useEffect(() => setUseTrash(settings.useTrash), [settings.useTrash]);
 
-  // Reprise du plan produit par l'analyse rapide de l'accueil.
+  // Reprise du plan produit par l'analyse rapide de l'accueil (la page peut déjà être
+  // montée : on réagit à chaque nouveau plan transmis).
   useEffect(() => {
-    if (group === "clean" && handoffPlan) {
-      showPlan(handoffPlan);
-      setHandoffPlan(null);
+    if (group !== "clean" || !handoffPlan) return;
+    setHandoffPlan(null);
+    if (phase === "scanning" || phase === "executing") {
+      // Une opération est en cours ici : elle reste affichée, le plan de l'accueil est abandonné.
+      api.discardPlan(handoffPlan.planId).catch(() => {});
+      return;
     }
+    if (planRef.current && planRef.current !== handoffPlan.planId) api.discardPlan(planRef.current).catch(() => {});
+    setResult(null);
+    showPlan(handoffPlan);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [handoffPlan]);
 
   // Un plan non exécuté est abandonné quand on quitte réellement la page
   // (différé pour ignorer le double montage de React en mode strict).

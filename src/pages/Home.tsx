@@ -3,6 +3,7 @@ import { AppWindow, ArrowRight, Code2, Cpu, HardDrive, History as HistoryIcon, M
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../lib/api";
 import { formatBytes, formatNumber, formatRelative, splitBytes } from "../lib/format";
+import { useOnReactivate, usePageActive } from "../lib/page";
 import { useApp, useJob } from "../lib/store";
 import type { DiskInfo, Operation, PlanSummary } from "../lib/types";
 import { AnimatedNumber, Badge, Button, Card, Item, ProgressBar, Ring, Skeleton, Sparkline, Stagger, spring } from "../components/ui";
@@ -10,7 +11,9 @@ import { AnimatedNumber, Badge, Button, Card, Item, ProgressBar, Ring, Skeleton,
 function useLive(intervalMs = 2000) {
   const [cpu, setCpu] = useState<number[]>([]);
   const [mem, setMem] = useState<{ used: number; total: number } | null>(null);
+  const active = usePageActive();
   useEffect(() => {
+    if (!active) return; // page masquée : pas de rafraîchissement
     let alive = true;
     const tick = () =>
       api
@@ -27,7 +30,7 @@ function useLive(intervalMs = 2000) {
       alive = false;
       clearInterval(id);
     };
-  }, [intervalMs]);
+  }, [intervalMs, active]);
   return { cpu, mem };
 }
 
@@ -57,10 +60,13 @@ export function HomePage() {
   const { cpu, mem } = useLive();
   const handedOff = useRef(false);
 
-  useEffect(() => {
+  const refresh = () => {
     api.listDrives().then((d) => setDisk(d.find((x) => x.isSystem) ?? d[0] ?? null)).catch(() => {});
     api.listHistory(1).then((h) => setLast(h[0] ?? null)).catch(() => setLast(null));
-  }, []);
+  };
+  useEffect(refresh, []);
+  // Retour sur l'accueil : espace disque et dernière opération à jour.
+  useOnReactivate(refresh);
 
   useEffect(
     () => () => {
@@ -71,7 +77,8 @@ export function HomePage() {
 
   const quickScan = async () => {
     try {
-      if (plan) api.discardPlan(plan.planId).catch(() => {});
+      if (plan && !handedOff.current) api.discardPlan(plan.planId).catch(() => {});
+      handedOff.current = false;
       setPlan(null);
       // Mole est le moteur principal quand il est disponible ; sinon le moteur intégré.
       const engines = await api.enginesInfo().catch(() => []);
