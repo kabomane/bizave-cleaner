@@ -1,33 +1,12 @@
 # Bizave Cleaner — reste à faire
 
-État au 12/12/2026 : la 0.2.3 est codée, testée (27 tests Rust, typecheck) et commitée **en local
-seulement** (3 commits sur `main`, non poussés, pas de tag `v0.2.3`). Dernière version publiée : 0.2.2.
+État au 12/12/2026 : **0.2.3 publiée** (version portable seule, compilée en local avec
+`./scripts/release.ps1`).
 
-## 1. Publier la 0.2.3
+## 1. Après la publication
 
-- [ ] Fermer Codex et l'Explorateur sur le dossier du projet, puis supprimer le dossier
-      `release\` à la racine. Il est bloqué (accès refusé, même en lecture) par un autre
-      programme ; un redémarrage du PC le libère sinon. Il est ignoré par git, il ne gêne que
-      le ménage.
-- [ ] Lancer la publication depuis PowerShell, à la racine du projet :
-
-  ```powershell
-  ./scripts/release.ps1
-  ```
-
-  Le script :
-  - récupère Mole ;
-  - lance le typecheck et les tests ;
-  - compile avec `tauri build --no-bundle` ;
-  - assemble le zip dans `src-tauri\target\portable-release\` ;
-  - pose le tag `v0.2.3`, pousse `main` et le tag, puis crée la version GitHub (zip portable
-    et `SHA256SUMS.txt`).
-
-  Pour compiler sans publier : `./scripts/release.ps1 -NoPublish`.
-- [ ] Vérifier sur GitHub que la version contient `BizaveCleaner-0.2.3-x64-portable.zip` et
-      `SHA256SUMS.txt`.
 - [ ] Depuis la 0.2.2 portable, vérifier que Paramètres → Mises à jour propose bien la 0.2.3
-      (le dépôt est public, la détection doit fonctionner).
+      et que la mise à jour s'applique (remplacement de l'exe, relance).
 
 ## 2. À tester sur le vrai PC (vérifié seulement en aperçu simulé)
 
