@@ -33,7 +33,15 @@ if (-not $NoPublish) {
 
 if (-not $SkipMoleFetch) {
     Step 'Mole : dernière version officielle (empreinte et signature vérifiées)'
+    $before = (Get-Content vendor/mole/PROVENANCE.json -Raw | ConvertFrom-Json).version
     & ./scripts/fetch-mole.ps1
+    $after = (Get-Content vendor/mole/PROVENANCE.json -Raw | ConvertFrom-Json).version
+    if ($before -eq $after) {
+        # Même version : seule la date (et la mise en forme) change, rien à commiter.
+        git checkout -- vendor/mole
+    } elseif (-not $NoPublish) {
+        throw "Mole est passé de $before à $after : commitez vendor/mole puis relancez la publication."
+    }
 }
 
 Step 'Vérifications'
@@ -44,12 +52,20 @@ Step 'Compilation (sans installateur)'
 Run npm @('run', 'tauri', 'build', '--', '--no-bundle')
 
 Step 'Assemblage de la version portable'
+# Le dossier portable/ (tests personnels, avec leurs données) n'est jamais touché :
+# tout est assemblé dans release/.
 $out = Join-Path $root 'release'
-$p = Join-Path $root 'portable'
-foreach ($d in @($out, $p)) {
-    if (Test-Path $d) { Remove-Item $d -Recurse -Force }
-    New-Item -ItemType Directory $d | Out-Null
+if (Test-Path $out) {
+    # Suppression robuste : un antivirus peut retenir brièvement un fichier.
+    for ($i = 0; $i -lt 5 -and (Test-Path $out); $i++) {
+        cmd /c rd /s /q "`"$out`"" 2>$null
+        if (Test-Path $out) { Start-Sleep -Milliseconds 800 }
+    }
+    if (Test-Path $out) { throw "Impossible de vider $out (fichier ouvert ?)." }
 }
+New-Item -ItemType Directory $out | Out-Null
+$p = Join-Path $out 'BizaveCleaner'
+New-Item -ItemType Directory $p | Out-Null
 Copy-Item src-tauri/target/release/bizave-cleaner.exe (Join-Path $p 'Bizave Cleaner.exe')
 Copy-Item src-tauri/resources/mole (Join-Path $p 'mole') -Recurse
 Remove-Item (Join-Path $p 'mole/README.md') -ErrorAction SilentlyContinue
@@ -57,7 +73,7 @@ Set-Content (Join-Path $p '.portable') 'Mode portable : les données sont enregi
 $zip = Join-Path $out "BizaveCleaner-$ver-x64-portable.zip"
 Compress-Archive -Path (Get-ChildItem $p -Force).FullName -DestinationPath $zip
 
-Get-ChildItem $out -File | Sort-Object Name | ForEach-Object {
+Get-ChildItem $out -File -Filter '*.zip' | Sort-Object Name | ForEach-Object {
     "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
 } | Set-Content (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
 Get-Content (Join-Path $out 'SHA256SUMS.txt')
