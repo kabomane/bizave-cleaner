@@ -10,6 +10,10 @@ import {
   FolderGit2,
   Gamepad2,
   Globe,
+  Apple,
+  Image,
+  Trash2,
+  HardDriveDownload,
   Layers,
   Package,
   ShieldCheck,
@@ -33,6 +37,10 @@ const ICONS: Record<string, LucideIcon> = {
   dev_vscode: Code2,
   dev_projects: FolderGit2,
   app_leftovers: Folder,
+  recycle_bin: Trash2,
+  drive_mac_junk: Apple,
+  drive_thumbs: Image,
+  drive_chkdsk: HardDriveDownload,
 };
 
 export function CategoryIcon({ id, className }: { id: string; className?: string }) {
@@ -58,6 +66,10 @@ const HUES: Record<string, number> = {
   dev_vscode: 210,
   dev_projects: 30,
   app_leftovers: 40,
+  recycle_bin: 0,
+  drive_mac_junk: 220,
+  drive_thumbs: 300,
+  drive_chkdsk: 35,
 };
 
 export function hueStyle(id: string): React.CSSProperties {

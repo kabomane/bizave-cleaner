@@ -37,7 +37,7 @@ fn scan_lists_files_without_deleting() {
 
     let eng = NativeEngine::with_targets(vec![target("t", &root, TargetMode::Files)]);
     let plan = eng
-        .scan(&ScanRequest { categories: vec!["t".into()], project_root: None, engine: None }, &ScanOptions::default(), &JobContext::detached())
+        .scan(&ScanRequest { categories: vec!["t".into()], project_root: None, engine: None, drive: None }, &ScanOptions::default(), &JobContext::detached())
         .unwrap();
     assert_eq!(plan.total_items(), 2);
     assert_eq!(plan.total_bytes(), 150);
@@ -55,7 +55,7 @@ fn execute_only_deletes_plan_items_and_skips_changed() {
     let eng = NativeEngine::with_targets(vec![target("t", &root, TargetMode::Files)]);
     let ctx = JobContext::detached();
     let plan = eng
-        .scan(&ScanRequest { categories: vec!["t".into()], project_root: None, engine: None }, &ScanOptions::default(), &ctx)
+        .scan(&ScanRequest { categories: vec!["t".into()], project_root: None, engine: None, drive: None }, &ScanOptions::default(), &ctx)
         .unwrap();
 
     // Modifié après l'analyse → doit être conservé.
@@ -85,7 +85,7 @@ fn exclusions_are_respected() {
     let eng = NativeEngine::with_targets(vec![target("t", &root, TargetMode::Files)]);
     let opts = ScanOptions { exclusions: vec![root.join("keep")] };
     let plan = eng
-        .scan(&ScanRequest { categories: vec!["t".into()], project_root: None, engine: None }, &opts, &JobContext::detached())
+        .scan(&ScanRequest { categories: vec!["t".into()], project_root: None, engine: None, drive: None }, &opts, &JobContext::detached())
         .unwrap();
     assert_eq!(plan.total_items(), 1);
 }
@@ -105,7 +105,7 @@ fn project_artifacts_require_marker() {
     let ctx = JobContext::detached();
     let plan = eng
         .scan(
-            &ScanRequest { categories: vec!["p".into()], project_root: Some(proj.display().to_string()), engine: None },
+            &ScanRequest { categories: vec!["p".into()], project_root: Some(proj.display().to_string()), engine: None, drive: None },
             &ScanOptions::default(),
             &ctx,
         )
@@ -131,6 +131,67 @@ fn cancelled_job_stops() {
     fs::write(root.join("a"), b"a").unwrap();
     let eng = NativeEngine::with_targets(vec![target("t", &root, TargetMode::Files)]);
     let ctx = JobContext::new("j".into(), Arc::new(AtomicBool::new(true)), Arc::new(|_: &crate::app_core::jobs::JobProgress| {}));
-    let r = eng.scan(&ScanRequest { categories: vec!["t".into()], project_root: None, engine: None }, &ScanOptions::default(), &ctx);
+    let r = eng.scan(&ScanRequest { categories: vec!["t".into()], project_root: None, engine: None, drive: None }, &ScanOptions::default(), &ctx);
     assert!(matches!(r, Err(AppError::Cancelled)));
+}
+
+#[test]
+fn drive_junk_is_matched_by_name_and_keeps_parents() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    fs::create_dir_all(d.join("Photos/2024")).unwrap();
+    fs::create_dir_all(d.join(".Spotlight-V100/Store")).unwrap();
+    fs::create_dir_all(d.join("Docs/.Spotlight-V100")).unwrap(); // pas à la racine : ignoré
+    fs::create_dir_all(d.join("FOUND.000")).unwrap();
+    fs::create_dir_all(d.join("FOUND.ABC")).unwrap(); // pas un dossier chkdsk
+    fs::write(d.join("FOUND.000/FILE0000.CHK"), vec![0u8; 30]).unwrap();
+    fs::write(d.join("Photos/.DS_Store"), vec![0u8; 10]).unwrap();
+    fs::write(d.join("Photos/._img.jpg"), vec![0u8; 4]).unwrap();
+    fs::write(d.join("Photos/img.jpg"), vec![0u8; 999]).unwrap();
+    fs::write(d.join("Photos/2024/Thumbs.db"), vec![0u8; 20]).unwrap();
+    fs::write(d.join(".Spotlight-V100/Store/x"), vec![0u8; 7]).unwrap();
+
+    let cats = scan::scan_drive_junk(
+        &["drive_mac_junk", "drive_thumbs", "drive_chkdsk"],
+        d,
+        &ScanOptions::default(),
+        &JobContext::detached(),
+    )
+    .unwrap();
+    let names = |i: usize| -> Vec<String> {
+        let mut v: Vec<String> = cats[i].items.iter().map(|x| x.path.file_name().unwrap().to_string_lossy().into()).collect();
+        v.sort();
+        v
+    };
+    assert_eq!(names(0), vec![".DS_Store", ".Spotlight-V100", "._img.jpg"]);
+    assert_eq!(names(1), vec!["Thumbs.db"]);
+    assert_eq!(names(2), vec!["FOUND.000"]);
+    assert_eq!(cats[0].total_bytes, 10 + 4 + 7);
+    assert!(cats.iter().all(|c| c.permanent && c.items.iter().all(|i| i.keep_parents)));
+
+    // Exécution (même avec Corbeille demandée : suppression définitive imposée).
+    let plan = ActionPlan {
+        id: "p".into(),
+        schema_version: SCHEMA_VERSION,
+        engine: ENGINE_ID.into(),
+        kind: "clean".into(),
+        title: String::new(),
+        created_at: 0,
+        categories: cats,
+    };
+    let mut r = req(&plan, &["drive_mac_junk", "drive_thumbs"]);
+    r.use_trash = true;
+    let res = NativeEngine::with_targets(vec![]).execute(&plan, &r, &JobContext::detached()).unwrap();
+    assert_eq!(res.deleted, 4);
+    assert!(!d.join("Photos/.DS_Store").exists());
+    assert!(d.join("Photos/img.jpg").exists());
+    assert!(d.join("Photos/2024").is_dir()); // dossier devenu vide conservé
+    assert!(d.join("FOUND.000").is_dir()); // catégorie non sélectionnée
+}
+
+#[cfg(windows)]
+#[test]
+fn current_user_sid_is_readable() {
+    let sid = crate::platforms::current_user_sid().expect("SID");
+    assert!(sid.starts_with("S-1-5-"), "{sid}");
 }

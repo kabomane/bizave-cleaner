@@ -8,3 +8,6 @@ src-tauri/resources/mole/*
 .DS_Store
 *.tsbuildinfo
 .claude/
+
+/portable/
+/release/

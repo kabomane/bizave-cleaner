@@ -245,7 +245,63 @@ pub fn targets() -> Vec<CleanTarget> {
         mode: TargetMode::ProjectArtifacts,
         roots: Vec::new(),
     });
+
+    // --- Disque choisi (disque système ou externe) ------------------------------
+    let drive = |id: &'static str, risk: Risk, mode: TargetMode| CleanTarget {
+        id,
+        group: CategoryGroup::Clean,
+        risk,
+        requires_admin: false,
+        min_age_hours: 0,
+        mode,
+        roots: Vec::new(),
+    };
+    t.push(drive("recycle_bin", Risk::Medium, TargetMode::RecycleBin));
+    t.push(drive("drive_mac_junk", Risk::Low, TargetMode::DriveJunk));
+    t.push(drive("drive_thumbs", Risk::Low, TargetMode::DriveJunk));
+    t.push(drive("drive_chkdsk", Risk::Medium, TargetMode::DriveJunk));
     t
+}
+
+/// Racine du disque système (`C:\`).
+pub fn system_drive_root() -> PathBuf {
+    let d = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+    PathBuf::from(format!("{}\\", d.trim_end_matches('\\')))
+}
+
+/// SID de l'utilisateur courant (`S-1-5-21-…`) : nom de son dossier dans `$Recycle.Bin`.
+pub fn current_user_sid() -> Option<String> {
+    use windows_sys::Win32::Foundation::{CloseHandle, LocalFree, HANDLE};
+    use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows_sys::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER};
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    unsafe {
+        let mut token: HANDLE = std::ptr::null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+            return None;
+        }
+        let mut len = 0u32;
+        GetTokenInformation(token, TokenUser, std::ptr::null_mut(), 0, &mut len);
+        // Tampon aligné pour la structure TOKEN_USER.
+        let mut buf = vec![0u64; (len as usize).div_ceil(8).max(1)];
+        let ok = GetTokenInformation(token, TokenUser, buf.as_mut_ptr() as *mut core::ffi::c_void, len, &mut len);
+        CloseHandle(token);
+        if ok == 0 {
+            return None;
+        }
+        let user = &*(buf.as_ptr() as *const TOKEN_USER);
+        let mut s: windows_sys::core::PWSTR = std::ptr::null_mut();
+        if ConvertSidToStringSidW(user.User.Sid, &mut s) == 0 || s.is_null() {
+            return None;
+        }
+        let mut n = 0usize;
+        while *s.add(n) != 0 {
+            n += 1;
+        }
+        let sid = String::from_utf16_lossy(std::slice::from_raw_parts(s, n));
+        LocalFree(s as _);
+        sid.starts_with("S-1-").then_some(sid)
+    }
 }
 
 /// Racines autorisées pour l'exécution en mode élevé (bornage strict).

@@ -67,7 +67,7 @@ impl MaintenanceEngine for NativeEngine {
             .into_iter()
             .map(|t| {
                 let project = t.mode == TargetMode::ProjectArtifacts;
-                let available = project || !t.roots.is_empty();
+                let available = project || t.mode.drive_scoped() || !t.roots.is_empty();
                 CategoryInfo {
                     id: t.id.into(),
                     group: t.group,
@@ -79,6 +79,8 @@ impl MaintenanceEngine for NativeEngine {
                     needs_project_root: project,
                     min_age_hours: t.min_age_hours,
                     engine: ENGINE_ID.into(),
+                    drive_scoped: t.mode.drive_scoped(),
+                    other_drives_only: t.mode == TargetMode::DriveJunk,
                 }
             })
             .collect()
@@ -90,6 +92,12 @@ impl MaintenanceEngine for NativeEngine {
         }
         let mut categories = Vec::new();
         let total = req.categories.len() as u64;
+        let mut junk: Vec<&str> = Vec::new();
+        let needs_drive = req
+            .categories
+            .iter()
+            .any(|id| self.target(id).is_some_and(|t| t.mode.drive_scoped()));
+        let drive = if needs_drive { Some(resolve_drive(req.drive.as_deref())?) } else { None };
         for (i, id) in req.categories.iter().enumerate() {
             ctx.check()?;
             let t = self
@@ -97,6 +105,11 @@ impl MaintenanceEngine for NativeEngine {
                 .ok_or_else(|| AppError::Invalid(format!("catégorie inconnue : {id}")))?;
             ctx.progress_now("scan", i as u64, total, 0, Some(id.clone()));
             let cat = match t.mode {
+                TargetMode::DriveJunk => {
+                    junk.push(t.id);
+                    continue;
+                }
+                TargetMode::RecycleBin => scan::scan_recycle_bin(&t, drive.as_ref().unwrap().as_path(), opts, ctx)?,
                 TargetMode::Files => scan::scan_files(&t, opts, ctx)?,
                 TargetMode::ProjectArtifacts => {
                     let root = req
@@ -107,6 +120,13 @@ impl MaintenanceEngine for NativeEngine {
                 }
             };
             categories.push(cat);
+        }
+        if !junk.is_empty() {
+            let d = drive.as_ref().unwrap();
+            if is_system_drive(d) {
+                return Err(AppError::Invalid("catégorie réservée aux disques autres que le disque système".into()));
+            }
+            categories.extend(scan::scan_drive_junk(&junk, d, opts, ctx)?);
         }
         ctx.progress_now("scan", total, total, 0, None);
         Ok(ActionPlan {
@@ -123,6 +143,35 @@ impl MaintenanceEngine for NativeEngine {
     fn execute(&self, plan: &ActionPlan, req: &ExecuteRequest, ctx: &JobContext) -> AppResult<ActionResult> {
         execute::execute_plan(plan, req, ctx, None)
     }
+}
+
+fn system_drive() -> std::path::PathBuf {
+    #[cfg(windows)]
+    {
+        platforms::system_drive_root()
+    }
+    #[cfg(not(windows))]
+    {
+        std::path::PathBuf::from("/")
+    }
+}
+
+fn is_system_drive(d: &std::path::Path) -> bool {
+    d.to_string_lossy().eq_ignore_ascii_case(&system_drive().to_string_lossy())
+}
+
+/// Le disque demandé doit être un point de montage réellement présent (liste du système),
+/// jamais un chemin quelconque. Absent : disque système.
+fn resolve_drive(req: Option<&str>) -> AppResult<std::path::PathBuf> {
+    let Some(want) = req.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(system_drive());
+    };
+    crate::system::drives()
+        .into_iter()
+        .map(|d| d.mount)
+        .find(|m| m.eq_ignore_ascii_case(want))
+        .map(std::path::PathBuf::from)
+        .ok_or_else(|| AppError::Invalid(format!("disque introuvable : {want}")))
 }
 
 #[cfg(test)]

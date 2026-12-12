@@ -86,7 +86,7 @@ export function HomePage() {
       let ids: string[] = [];
       if (!useMole) {
         const cats = await api.listCategories();
-        ids = cats.filter((c) => c.group === "clean" && c.available && c.risk === "low" && !c.requiresAdmin).map((c) => c.id);
+        ids = cats.filter((c) => c.group === "clean" && c.available && c.risk === "low" && !c.requiresAdmin && !c.driveScoped).map((c) => c.id);
       }
       const p = await job.run((id) => api.scan(id, useMole ? { categories: [], engine: "mole" } : { categories: ids }));
       setPlan(p);

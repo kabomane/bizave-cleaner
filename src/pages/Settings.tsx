@@ -1,11 +1,11 @@
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowDownToLine, Check, ChevronDown, Clock, Cpu, FolderPlus, Languages, Lock, Monitor, Moon, RefreshCw, ShieldCheck, Sun, Trash2, WandSparkles, X } from "lucide-react";
+import { ArrowDownToLine, Check, ChevronDown, Clock, Cpu, FolderPlus, Languages, Lock, Monitor, Moon, RefreshCw, ShieldCheck, Sun, WandSparkles, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Badge, Button, Card, IconButton, Item, Modal, PageHeader, ProgressBar, Segmented, SectionTitle, Skeleton, Stagger, Toggle, cx, ease, spring } from "../components/ui";
 import { api, pickFolder } from "../lib/api";
 import { useApp, useJob } from "../lib/store";
 import { formatBytes, formatRelative } from "../lib/format";
-import type { ComponentStatus, EngineInfo, JobProgress, Profile } from "../lib/types";
+import type { ComponentStatus, EngineInfo, JobProgress } from "../lib/types";
 
 function Row({ title, desc, children }: { title: string; desc?: string; children: ReactNode }) {
   return (
@@ -275,18 +275,14 @@ function UpdatesSection({ onMoleUpdated }: { onMoleUpdated: () => void }) {
 }
 
 export function SettingsPage() {
-  const { t, settings, updateSettings, info, toast, catName } = useApp();
+  const { t, settings, updateSettings, info, toast } = useApp();
   const [engines, setEngines] = useState<EngineInfo[] | null>(null);
-  const [profiles, setProfiles] = useState<Profile[]>([]);
 
   const loadEngines = () => {
     setEngines(null);
     api.enginesInfo().then(setEngines).catch(() => setEngines([]));
   };
   useEffect(loadEngines, [settings.allowLocalMole]);
-  useEffect(() => {
-    api.listProfiles().then(setProfiles).catch(() => {});
-  }, []);
 
   const save = async (patch: Parameters<typeof updateSettings>[0]) => {
     await updateSettings(patch);
@@ -378,34 +374,6 @@ export function SettingsPage() {
                 </AnimatePresence>
               </div>
             </div>
-          </Card>
-        </Item>
-
-        <Item>
-          <SectionTitle>{t("settings.profiles")}</SectionTitle>
-          <Card>
-            {profiles.length === 0 ? (
-              <div className="px-5 py-4 text-sm text-fg-3">{t("settings.profiles.empty")}</div>
-            ) : (
-              <AnimatePresence initial={false}>
-                {profiles.map((p) => (
-                  <motion.div key={p.id} layout exit={{ opacity: 0, height: 0 }} className="flex items-center gap-3 border-b border-line px-5 py-3 last:border-0">
-                    <span className="text-sm font-medium">{p.name}</span>
-                    <Badge>{t(`nav.${p.group}`)}</Badge>
-                    <span className="min-w-0 flex-1 truncate text-xs text-fg-3">{p.categories.map((c) => catName(c)).join(", ")}</span>
-                    <IconButton
-                      label={t("common.delete")}
-                      onClick={async () => {
-                        await api.deleteProfile(p.id);
-                        setProfiles((ps) => ps.filter((x) => x.id !== p.id));
-                      }}
-                    >
-                      <Trash2 className="size-3.5" />
-                    </IconButton>
-                  </motion.div>
-                ))}
-              </AnimatePresence>
-            )}
           </Card>
         </Item>
 

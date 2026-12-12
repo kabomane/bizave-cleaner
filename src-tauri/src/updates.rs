@@ -434,7 +434,16 @@ pub fn update_app(portable: Option<&Path>, ctx: &JobContext) -> AppResult<bool> 
     if cmp_versions(&rel.version, env!("CARGO_PKG_VERSION")) != std::cmp::Ordering::Greater {
         return Err(AppError::Invalid("déjà à jour".into()));
     }
-    match portable {
+    // Seule la version portable est publiée désormais : sans installateur dans la version,
+    // l'exécutable est mis à jour sur place, quel que soit son mode.
+    let has_setup = rel.assets.iter().any(|a| a.name.ends_with("-x64-setup.exe"));
+    let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
+    let portable = match (portable, has_setup) {
+        (Some(d), _) => Some(d.to_path_buf()),
+        (None, false) => Some(exe_dir.ok_or_else(|| AppError::NotFound("dossier de l'exécutable".into()))?),
+        (None, true) => None,
+    };
+    match portable.as_deref() {
         Some(dir) => {
             let asset = find(&rel, |n| n.ends_with("-x64-portable.zip"))?.clone();
             let work = dir.join(".update");

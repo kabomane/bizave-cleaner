@@ -161,7 +161,7 @@ fn execute_categories(
     ctx.progress_now("execute", 0, total, 0, None);
 
     'outer: for cat in cats {
-        let trash_mode = use_trash || cat.force_trash;
+        let trash_mode = !cat.permanent && (use_trash || cat.force_trash);
         let mut batch: Vec<&PlanItem> = Vec::new();
         ex.result.estimated_bytes += cat.total_bytes;
         for item in &cat.items {

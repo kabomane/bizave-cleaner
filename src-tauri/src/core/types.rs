@@ -35,6 +35,10 @@ pub struct CategoryInfo {
     pub needs_project_root: bool,
     pub min_age_hours: u64,
     pub engine: String,
+    /// Catégorie analysée sur le disque choisi (et non dans le profil ou le système).
+    pub drive_scoped: bool,
+    /// Proposée seulement pour un disque autre que celui du système.
+    pub other_drives_only: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -46,6 +50,9 @@ pub struct ScanRequest {
     /// Moteur demandé : `mole` pour l'analyse complète Mole, sinon moteur natif.
     #[serde(default)]
     pub engine: Option<String>,
+    /// Disque visé par les catégories liées à un disque (ex. `E:\`). Absent : disque système.
+    #[serde(default)]
+    pub drive: Option<String>,
 }
 
 /// Élément d'un plan : fichier (revalidé par taille/date) ou dossier entier.
@@ -77,6 +84,10 @@ pub struct PlanCategory {
     pub skipped_inaccessible: u64,
     /// Corbeille imposée (ex. résidus d'applications).
     pub force_trash: bool,
+    /// Suppression définitive imposée : contenu de la Corbeille elle-même, fichiers parasites
+    /// d'un disque externe (souvent sans Corbeille).
+    #[serde(default)]
+    pub permanent: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -118,6 +129,7 @@ pub struct CategorySummary {
     pub skipped_recent: u64,
     pub skipped_inaccessible: u64,
     pub force_trash: bool,
+    pub permanent: bool,
     pub samples: Vec<ItemSample>,
 }
 
@@ -162,6 +174,7 @@ impl From<&ActionPlan> for PlanSummary {
                     skipped_recent: c.skipped_recent,
                     skipped_inaccessible: c.skipped_inaccessible,
                     force_trash: c.force_trash,
+                    permanent: c.permanent,
                     samples,
                 }
             })

@@ -8,7 +8,29 @@ pub enum TargetMode {
     Files,
     /// Dossiers d'artefacts reconstruisibles repérés sous un dossier choisi par l'utilisateur.
     ProjectArtifacts,
+    /// Contenu de la Corbeille de l'utilisateur courant sur le disque choisi.
+    RecycleBin,
+    /// Fichiers parasites repérés par leur nom sur un disque autre que le disque système.
+    DriveJunk,
 }
+
+impl TargetMode {
+    pub fn drive_scoped(self) -> bool {
+        matches!(self, TargetMode::RecycleBin | TargetMode::DriveJunk)
+    }
+}
+
+/// Fichiers laissés par macOS sur les disques qu'il a ouverts.
+pub const MAC_JUNK_FILES: &[&str] = &[".DS_Store"];
+/// Dossiers système de macOS, uniquement à la racine du disque.
+pub const MAC_JUNK_ROOT_DIRS: &[&str] = &[".Spotlight-V100", ".Trashes", ".fseventsd", ".TemporaryItems", ".DocumentRevisions-V100"];
+/// Caches de miniatures de l'Explorateur.
+pub const THUMB_FILES: &[&str] = &["Thumbs.db", "ehthumbs.db", "ehthumbs_vista.db"];
+/// Dossiers jamais parcourus sur un disque.
+pub const DRIVE_SKIP_DIRS: &[&str] = &[
+    "$Recycle.Bin", "System Volume Information", "$WinREAgent", "Windows", "Program Files",
+    "Program Files (x86)", "ProgramData", ".git",
+];
 
 #[derive(Debug, Clone)]
 pub struct CleanTarget {

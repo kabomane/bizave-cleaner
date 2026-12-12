@@ -68,6 +68,8 @@ const cat = (id: string, group: "clean" | "dev", extra: Partial<CategoryInfo> = 
   needsProjectRoot: false,
   minAgeHours: 0,
   engine: "native",
+  driveScoped: false,
+  otherDrivesOnly: false,
   ...extra,
 });
 
@@ -78,6 +80,10 @@ const categories: CategoryInfo[] = [
   cat("shader_cache", "clean"),
   cat("crash_reports", "clean"),
   cat("windows_update_cache", "clean", { requiresAdmin: true, risk: "medium", minAgeHours: 72 }),
+  cat("recycle_bin", "clean", { risk: "medium", driveScoped: true, roots: [] }),
+  cat("drive_mac_junk", "clean", { driveScoped: true, otherDrivesOnly: true, roots: [] }),
+  cat("drive_thumbs", "clean", { driveScoped: true, otherDrivesOnly: true, roots: [] }),
+  cat("drive_chkdsk", "clean", { risk: "medium", driveScoped: true, otherDrivesOnly: true, roots: [] }),
   cat("dev_npm", "dev"),
   cat("dev_yarn", "dev", { available: false, unavailableReason: "not_found", roots: [] }),
   cat("dev_pip", "dev"),
@@ -118,6 +124,7 @@ function makeSummary(ids: string[], kind: string, projectRoot?: string | null): 
       skippedRecent: Math.round(rnd(0, 40)),
       skippedInaccessible: Math.round(rnd(0, 3)),
       forceTrash: id === "app_leftovers",
+      permanent: id === "recycle_bin" || id.startsWith("drive_"),
       samples,
     };
   });
@@ -155,6 +162,7 @@ function moleSummary(): PlanSummary {
     skippedRecent: 0,
     skippedInaccessible: 0,
     forceTrash: false,
+    permanent: false,
     samples: Array.from({ length: Math.min(n, 8) }, (_, i) => ({
       path: `C:\\Users\\demo\\AppData\\Local\\${d.split(" ")[0]}\\${isDir ? "Cache_Data" + i : Math.random().toString(36).slice(2, 10) + ".tmp"}`,
       size: (mb * MB) / n,
@@ -203,6 +211,7 @@ const apps: AppEntry[] = [
 const drives: DiskInfo[] = [
   { name: "Windows", mount: "C:\\", total: 476 * GB, available: 118 * GB, fileSystem: "NTFS", removable: false, isSystem: true },
   { name: "Data", mount: "D:\\", total: 931 * GB, available: 402 * GB, fileSystem: "NTFS", removable: false, isSystem: false },
+  { name: "SANDISK", mount: "E:\\", total: 58 * GB, available: 21 * GB, fileSystem: "exFAT", removable: true, isSystem: false },
 ];
 
 function fakeNode(path: string, analysisId: string, root: string): NodeView {

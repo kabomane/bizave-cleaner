@@ -432,6 +432,7 @@ fn build_plan(
             skipped_recent: 0,
             skipped_inaccessible: 0,
             force_trash: false,
+            permanent: false,
         });
         for path in g.paths {
             ctx.check()?;

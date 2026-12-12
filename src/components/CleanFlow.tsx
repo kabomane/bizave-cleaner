@@ -3,25 +3,29 @@
 import { AnimatePresence, motion } from "motion/react";
 import {
   AlertTriangle,
+  Check,
   ChevronDown,
   ChevronRight,
   FolderOpen,
+  HardDrive,
   Info,
+  MonitorCog,
   RotateCcw,
-  Save,
   ScanSearch,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
   Trash2,
+  Usb,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, pickFolder } from "../lib/api";
 import { CategoryIcon, hueStyle } from "../lib/categories";
 import { formatBytes, formatDuration, formatNumber, splitBytes } from "../lib/format";
+import { useOnReactivate } from "../lib/page";
 import { useApp, useJob } from "../lib/store";
-import type { ActionResult, CategoryInfo, EngineInfo, JobProgress, PlanSummary, Profile } from "../lib/types";
+import type { ActionResult, CategoryInfo, DiskInfo, EngineInfo, JobProgress, PlanSummary } from "../lib/types";
 import {
   AnimatedNumber,
   Badge,
@@ -197,8 +201,10 @@ export function ConfirmModal({
   if (!plan) return <Modal open={false} onClose={onClose}>{null}</Modal>;
   const cats = plan.categories.filter((c) => review.included.has(c.id));
   const admin = cats.some((c) => c.requiresAdmin);
-  const forced = cats.length > 0 && cats.every((c) => c.forceTrash);
-  const trash = forced || useTrash;
+  const allPermanent = cats.length > 0 && cats.every((c) => c.permanent);
+  const somePermanent = cats.filter((c) => c.permanent);
+  const forced = !allPermanent && cats.length > 0 && cats.every((c) => c.forceTrash || c.permanent);
+  const trash = !allPermanent && (forced || useTrash);
   return (
     <Modal open={open} onClose={onClose} width={540}>
       <div className="p-7">
@@ -229,7 +235,9 @@ export function ConfirmModal({
 
         <div className="mt-6">
           <div className="mb-2 text-[13px] font-semibold">{t("clean.confirm.mode")}</div>
-          {forced ? (
+          {allPermanent ? (
+            <Notice tone="danger" icon={<AlertTriangle className="size-4" />}>{t("clean.confirm.permanentForced")}</Notice>
+          ) : forced ? (
             <Notice icon={<Info className="size-4" />}>{t("clean.confirm.forcedTrash")}</Notice>
           ) : (
             <>
@@ -253,6 +261,11 @@ export function ConfirmModal({
         </div>
 
         <div className="mt-3 flex flex-col gap-2">
+          {!allPermanent && somePermanent.length > 0 && (
+            <Notice tone="warning" icon={<AlertTriangle className="size-4" />}>
+              {t("clean.confirm.permanentSome", { list: somePermanent.map((c) => catName(c.id)).join(", ") })}
+            </Notice>
+          )}
           {admin && <Notice tone="warning" icon={<ShieldAlert className="size-4" />}>{t("clean.confirm.admin")}</Notice>}
           <Notice icon={<ShieldCheck className="size-4" />}>{t("clean.confirm.revalidate")}</Notice>
         </div>
@@ -490,7 +503,7 @@ function CategorySections({
       {(advanced.length > 0 || projects) && (
         <section>
           <SectionTitle>{t("clean.section.advanced")}</SectionTitle>
-          <p className="-mt-1.5 mb-3 text-[12.5px] text-fg-3">{t("clean.section.advanced.hint")}</p>
+          <p className="-mt-1.5 mb-3 text-[12.5px] text-fg-3">{t(group === "clean" ? "clean.section.advanced.hintClean" : "clean.section.advanced.hint")}</p>
           {advanced.length > 0 && grid(advanced)}
           {projects && (
             <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15, duration: 0.4, ease }} className={advanced.length ? "mt-3" : ""}>
@@ -578,6 +591,130 @@ function CategorySections({
   );
 }
 
+/* ========================================================== Drive picker */
+
+function DriveIcon({ d, className }: { d: DiskInfo; className?: string }) {
+  const I = d.isSystem ? MonitorCog : d.removable ? Usb : HardDrive;
+  return <I className={className} strokeWidth={1.9} />;
+}
+
+function DriveLine({ d }: { d: DiskInfo }) {
+  const { t, lang } = useApp();
+  const used = d.total > 0 ? 1 - d.available / d.total : 0;
+  return (
+    <div className="min-w-0 flex-1 text-left">
+      <div className="flex items-center gap-2">
+        <span className="font-semibold tabular">{d.mount.replace(/\\$/, "")}</span>
+        <span className="truncate text-[13px] text-fg-2">{d.name || t(d.removable ? "clean.drive.removable" : "clean.drive.external")}</span>
+        {d.isSystem && <Badge tone="accent">{t("clean.drive.system")}</Badge>}
+        {!d.isSystem && d.removable && <Badge>{t("clean.drive.removable")}</Badge>}
+      </div>
+      <div className="mt-1.5 flex items-center gap-2.5">
+        <div className="h-1 w-24 overflow-hidden rounded-full bg-surface-3">
+          <motion.div className="h-full rounded-full grad-accent" initial={{ width: 0 }} animate={{ width: `${used * 100}%` }} transition={{ duration: 0.6, ease }} />
+        </div>
+        <span className="text-[11.5px] text-fg-3">
+          {t("clean.drive.free", { v: formatBytes(d.available, lang) })} · {d.fileSystem}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** Sélecteur de disque : carte cliquable qui déplie la liste des disques. */
+function DrivePicker({ drives, value, onChange }: { drives: DiskInfo[]; value: string | null; onChange: (mount: string) => void }) {
+  const { t } = useApp();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const current = drives.find((d) => d.mount === value) ?? drives[0];
+
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+
+  if (!current) return <Skeleton className="h-[58px] w-[340px]" />;
+  return (
+    <div ref={ref} className="relative w-[360px] max-w-full">
+      <motion.button
+        whileTap={{ scale: 0.985 }}
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={t("clean.drive.label")}
+        className={cx(
+          "flex w-full items-center gap-3 rounded-2xl border bg-surface px-3.5 py-2.5 shadow-card transition-colors cursor-pointer",
+          open ? "border-accent/50 ring-1 ring-accent/25" : "border-line-strong hover:border-accent/35",
+        )}
+      >
+        <motion.div
+          key={current.mount}
+          initial={{ scale: 0.7, rotate: -10, opacity: 0 }}
+          animate={{ scale: 1, rotate: 0, opacity: 1 }}
+          transition={spring}
+          className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent"
+        >
+          <DriveIcon d={current} className="size-[18px]" />
+        </motion.div>
+        <DriveLine d={current} />
+        <motion.span animate={{ rotate: open ? 180 : 0 }} transition={spring} className="text-fg-3">
+          <ChevronDown className="size-4" />
+        </motion.span>
+      </motion.button>
+      <AnimatePresence>
+        {open && (
+          <motion.ul
+            role="listbox"
+            initial={{ opacity: 0, y: -6, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -4, scale: 0.98 }}
+            transition={{ duration: 0.18, ease }}
+            className="absolute top-full left-0 z-30 mt-2 w-full origin-top overflow-hidden rounded-2xl border border-line bg-surface/95 p-1.5 shadow-pop backdrop-blur-xl"
+          >
+            {drives.map((d, i) => {
+              const on = d.mount === current.mount;
+              return (
+                <motion.li
+                  key={d.mount}
+                  role="option"
+                  aria-selected={on}
+                  initial={{ opacity: 0, x: -6 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ delay: i * 0.035, duration: 0.2, ease }}
+                >
+                  <button
+                    onClick={() => {
+                      onChange(d.mount);
+                      setOpen(false);
+                    }}
+                    className={cx(
+                      "flex w-full items-center gap-3 rounded-xl px-2.5 py-2 transition-colors cursor-pointer",
+                      on ? "bg-accent-soft" : "hover:bg-surface-2",
+                    )}
+                  >
+                    <div className={cx("flex size-8 shrink-0 items-center justify-center rounded-lg", on ? "bg-accent text-white" : "bg-surface-3 text-fg-2")}>
+                      <DriveIcon d={d} className="size-4" />
+                    </div>
+                    <DriveLine d={d} />
+                    {on && <Check className="size-4 shrink-0 text-accent" />}
+                  </button>
+                </motion.li>
+              );
+            })}
+          </motion.ul>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 /* =============================================================== Flow */
 
 export function CleanFlow({ group }: { group: "clean" | "dev" }) {
@@ -588,15 +725,14 @@ export function CleanFlow({ group }: { group: "clean" | "dev" }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [projectRoot, setProjectRoot] = useState<string | null>(null);
-  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [drives, setDrives] = useState<DiskInfo[]>([]);
+  const [drive, setDrive] = useState<string | null>(null);
   const [plan, setPlan] = useState<PlanSummary | null>(null);
   const [review, setReview] = useState<Review>({ included: new Set(), excluded: new Set() });
   const [confirm, setConfirm] = useState(false);
   const [useTrash, setUseTrash] = useState(settings.useTrash);
   const [result, setResult] = useState<ActionResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [profileModal, setProfileModal] = useState(false);
-  const [profileName, setProfileName] = useState("");
   const planRef = useRef<string | null>(null);
   const [mole, setMole] = useState<EngineInfo | null>(null);
   const [scanEngine, setScanEngine] = useState<"mole" | "native">("native");
@@ -609,6 +745,39 @@ export function CleanFlow({ group }: { group: "clean" | "dev" }) {
       .catch(() => {});
   }, [group]);
 
+  // Disque visé : le disque système par défaut, sinon un disque secondaire ou amovible.
+  const currentDrive = drives.find((d) => d.mount === drive) ?? drives.find((d) => d.isSystem) ?? null;
+  const otherDrive = !!currentDrive && !currentDrive.isSystem;
+  const forDrive = useCallback(
+    (all: CategoryInfo[], other: boolean) =>
+      group !== "clean" ? all : all.filter((c) => (other ? c.driveScoped : !c.otherDrivesOnly)),
+    [group],
+  );
+  const defaults = (list: CategoryInfo[]) =>
+    new Set(list.filter((c) => c.available && !c.needsProjectRoot && c.risk === "low" && !c.requiresAdmin).map((c) => c.id));
+
+  const loadDrives = useCallback(() => {
+    if (group !== "clean") return;
+    api
+      .listDrives()
+      .then((d) => {
+        setDrives(d);
+        // Disque retiré entre-temps : retour au disque système.
+        setDrive((cur) => (cur && d.some((x) => x.mount === cur) ? cur : d.find((x) => x.isSystem)?.mount ?? d[0]?.mount ?? null));
+      })
+      .catch(() => {});
+  }, [group]);
+  useEffect(loadDrives, [loadDrives]);
+  useOnReactivate(loadDrives);
+
+  const pickDrive = (mount: string) => {
+    if (mount === drive) return;
+    const other = !drives.find((d) => d.mount === mount)?.isSystem;
+    setDrive(mount);
+    setError(null);
+    if (cats) setSelected(defaults(forDrive(cats, other)));
+  };
+
   const load = useCallback(() => {
     setLoadError(null);
     api
@@ -616,11 +785,11 @@ export function CleanFlow({ group }: { group: "clean" | "dev" }) {
       .then((all) => {
         const mine = all.filter((c) => c.group === group);
         setCats(mine);
-        setSelected(new Set(mine.filter((c) => c.available && !c.needsProjectRoot && c.risk === "low" && !c.requiresAdmin).map((c) => c.id)));
+        setSelected(defaults(forDrive(mine, false)));
       })
       .catch((e) => setLoadError(errorText(e)));
-    api.listProfiles().then((p) => setProfiles(p.filter((x) => x.group === group))).catch(() => {});
-  }, [group, errorText]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [group, errorText, forDrive]);
 
   useEffect(load, [load]);
   useEffect(() => setUseTrash(settings.useTrash), [settings.useTrash]);
@@ -671,7 +840,7 @@ export function CleanFlow({ group }: { group: "clean" | "dev" }) {
     setScanEngine("native");
     setPhase("scanning");
     try {
-      const p = await job.run((id) => api.scan(id, { categories: ids, projectRoot }));
+      const p = await job.run((id) => api.scan(id, { categories: ids, projectRoot, drive: otherDrive ? currentDrive?.mount : null }));
       showPlan(p);
     } catch (e) {
       setPhase("select");
@@ -694,7 +863,7 @@ export function CleanFlow({ group }: { group: "clean" | "dev" }) {
     }
   };
 
-  const moleReady = group === "clean" && !!mole?.available;
+  const moleReady = group === "clean" && !!mole?.available && !otherDrive;
 
   const execute = async () => {
     if (!plan) return;
@@ -727,25 +896,9 @@ export function CleanFlow({ group }: { group: "clean" | "dev" }) {
     setPhase("select");
   };
 
-  const applyProfile = (id: string) => {
-    const p = profiles.find((x) => String(x.id) === id);
-    if (p && cats) setSelected(new Set(p.categories.filter((c) => cats.some((k) => k.id === c && k.available))));
-  };
-
-  const saveProfile = async () => {
-    try {
-      await api.saveProfile(profileName, group, [...selected]);
-      setProfileModal(false);
-      setProfileName("");
-      toast("success", t("clean.profile.saved"));
-      api.listProfiles().then((p) => setProfiles(p.filter((x) => x.group === group)));
-    } catch (e) {
-      toast("error", errorText(e));
-    }
-  };
-
   const total = plan ? selectedBytes(plan, review) : 0;
-  const available = useMemo(() => (cats ?? []).filter((c) => c.available), [cats]);
+  const shown = useMemo(() => (cats ? forDrive(cats, otherDrive) : null), [cats, forDrive, otherDrive]);
+  const available = useMemo(() => (shown ?? []).filter((c) => c.available), [shown]);
 
   return (
     <>
@@ -793,24 +946,8 @@ export function CleanFlow({ group }: { group: "clean" | "dev" }) {
                 <p className="-mt-1.5 mb-3 text-[12.5px] text-fg-3">{t("clean.native.hint")}</p>
               </div>
             )}
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <select
-                  className="h-9 rounded-xl border border-line-strong bg-surface px-3 text-[13px] text-fg shadow-card outline-none cursor-pointer"
-                  defaultValue=""
-                  onChange={(e) => applyProfile(e.target.value)}
-                >
-                  <option value="">{t("clean.profile.none")}</option>
-                  {profiles.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-                <Button size="sm" variant="ghost" icon={<Save className="size-3.5" />} onClick={() => setProfileModal(true)} disabled={selected.size === 0}>
-                  {t("clean.profile.save")}
-                </Button>
-              </div>
+            <div className="relative z-20 mb-4 flex flex-wrap items-center justify-between gap-3">
+              {group === "clean" ? <DrivePicker drives={drives} value={currentDrive?.mount ?? null} onChange={pickDrive} /> : <span />}
               <div className="flex items-center gap-1">
                 <Button size="sm" variant="ghost" onClick={() => setSelected(new Set(available.map((c) => c.id)))}>
                   {t("common.selectAll")}
@@ -821,7 +958,17 @@ export function CleanFlow({ group }: { group: "clean" | "dev" }) {
               </div>
             </div>
 
-            {!cats ? (
+            <AnimatePresence initial={false}>
+              {otherDrive && (
+                <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.25, ease }} className="overflow-hidden">
+                  <div className="mb-5">
+                    <Notice icon={<Info className="size-4" />}>{t("clean.drive.otherHint")}</Notice>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {!shown ? (
               <div className="grid auto-rows-fr grid-cols-2 gap-3">
                 {Array.from({ length: 6 }).map((_, i) => (
                   <Skeleton key={i} className="h-[96px]" />
@@ -829,7 +976,8 @@ export function CleanFlow({ group }: { group: "clean" | "dev" }) {
               </div>
             ) : (
               <CategorySections
-                cats={cats}
+                key={otherDrive ? "other" : "system"}
+                cats={shown}
                 selected={selected}
                 setSelected={setSelected}
                 projectRoot={projectRoot}
@@ -912,28 +1060,6 @@ export function CleanFlow({ group }: { group: "clean" | "dev" }) {
       </Swap>
 
       <ConfirmModal open={confirm} plan={plan} review={review} useTrash={useTrash} setUseTrash={setUseTrash} onClose={() => setConfirm(false)} onConfirm={execute} />
-
-      <Modal open={profileModal} onClose={() => setProfileModal(false)} width={420}>
-        <div className="p-7">
-          <h2 className="text-lg font-semibold">{t("clean.profile.save")}</h2>
-          <input
-            autoFocus
-            value={profileName}
-            onChange={(e) => setProfileName(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && profileName.trim() && saveProfile()}
-            placeholder={t("clean.profile.name")}
-            className="mt-4 h-11 w-full rounded-xl border border-line-strong bg-surface-2 px-4 text-sm outline-none focus:border-accent"
-          />
-          <div className="mt-6 flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => setProfileModal(false)}>
-              {t("common.cancel")}
-            </Button>
-            <Button variant="primary" disabled={!profileName.trim()} onClick={saveProfile}>
-              {t("common.save")}
-            </Button>
-          </div>
-        </div>
-      </Modal>
     </>
   );
 }

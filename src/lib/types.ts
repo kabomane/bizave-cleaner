@@ -13,6 +13,10 @@ export interface CategoryInfo {
   needsProjectRoot: boolean;
   minAgeHours: number;
   engine: string;
+  /** Analysée sur le disque choisi. */
+  driveScoped: boolean;
+  /** Proposée seulement pour un disque autre que le disque système. */
+  otherDrivesOnly: boolean;
 }
 
 export interface ScanRequest {
@@ -20,6 +24,8 @@ export interface ScanRequest {
   projectRoot?: string | null;
   /** `mole` : analyse complète par Mole ; sinon moteur natif. */
   engine?: "mole" | null;
+  /** Disque visé (ex. `E:\\`) ; absent : disque système. */
+  drive?: string | null;
 }
 
 export interface ItemSample {
@@ -36,6 +42,8 @@ export interface CategorySummary {
   skippedRecent: number;
   skippedInaccessible: number;
   forceTrash: boolean;
+  /** Suppression définitive imposée (Corbeille elle-même, disque externe). */
+  permanent: boolean;
   samples: ItemSample[];
 }
 

@@ -317,6 +317,7 @@ pub fn scan_leftovers(
             skipped_recent: 0,
             skipped_inaccessible: 0,
             force_trash: true,
+            permanent: false,
         }],
     })
 }

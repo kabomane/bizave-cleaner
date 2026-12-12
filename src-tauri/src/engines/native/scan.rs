@@ -8,7 +8,9 @@ use crate::app_core::{AppError, AppResult, JobContext};
 use crate::engines::ScanOptions;
 use crate::security::{is_excluded, is_protected, is_reparse, modified_secs};
 
-use super::targets::{CleanTarget, ARTIFACT_RULES, SKIP_DIR_NAMES};
+use super::targets::{
+    CleanTarget, ARTIFACT_RULES, DRIVE_SKIP_DIRS, MAC_JUNK_FILES, MAC_JUNK_ROOT_DIRS, SKIP_DIR_NAMES, THUMB_FILES,
+};
 
 fn now_secs() -> u64 {
     SystemTime::now()
@@ -95,7 +97,151 @@ pub fn scan_files(t: &CleanTarget, opts: &ScanOptions, ctx: &JobContext) -> AppR
         skipped_recent: c.recent,
         skipped_inaccessible: c.inaccessible,
         force_trash: false,
+        permanent: false,
     })
+}
+
+fn drive_category(id: &str, items: Vec<PlanItem>, inaccessible: u64) -> PlanCategory {
+    PlanCategory {
+        id: id.into(),
+        requires_admin: false,
+        total_bytes: items.iter().map(|i| i.size).sum(),
+        items,
+        skipped_recent: 0,
+        skipped_inaccessible: inaccessible,
+        force_trash: false,
+        permanent: true,
+    }
+}
+
+/// Contenu de la Corbeille de l'utilisateur courant sur `drive` (`$Recycle.Bin\<SID>`).
+/// Suppression définitive : c'est la Corbeille elle-même. Les dossiers des autres comptes
+/// ne sont jamais touchés.
+pub fn scan_recycle_bin(t: &CleanTarget, drive: &Path, opts: &ScanOptions, ctx: &JobContext) -> AppResult<PlanCategory> {
+    let mut items = Vec::new();
+    let mut inaccessible = 0;
+    #[cfg(windows)]
+    if let Some(sid) = crate::platforms::current_user_sid() {
+        let bin = drive.join("$Recycle.Bin").join(sid);
+        let usable = fs::symlink_metadata(&bin).map(|m| m.is_dir() && !is_reparse(&m)).unwrap_or(false);
+        if usable && !is_excluded(&bin, &opts.exclusions) {
+            match fs::read_dir(&bin) {
+                Ok(rd) => {
+                    for e in rd.flatten() {
+                        ctx.check()?;
+                        let p = e.path();
+                        if e.file_name().eq_ignore_ascii_case("desktop.ini") {
+                            continue;
+                        }
+                        let Ok(m) = fs::symlink_metadata(&p) else {
+                            inaccessible += 1;
+                            continue;
+                        };
+                        if is_reparse(&m) {
+                            continue;
+                        }
+                        let size = if m.is_dir() { dir_size(&p, ctx)?.0 } else { m.len() };
+                        items.push(PlanItem {
+                            path: p,
+                            size,
+                            modified: modified_secs(&m),
+                            is_dir: m.is_dir(),
+                            root: bin.clone(),
+                            marker: None,
+                            keep_parents: true,
+                        });
+                        ctx.progress("scan", items.len() as u64, 0, 0, Some(t.id.to_string()));
+                    }
+                }
+                Err(_) => inaccessible += 1,
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (drive, opts);
+    Ok(drive_category(t.id, items, inaccessible))
+}
+
+fn junk_kind(ids: &[&str], name: &str, is_dir: bool, at_root: bool) -> Option<usize> {
+    let eq = |list: &[&str]| list.iter().any(|n| n.eq_ignore_ascii_case(name));
+    ids.iter().position(|id| match *id {
+        "drive_mac_junk" => {
+            if is_dir {
+                at_root && eq(MAC_JUNK_ROOT_DIRS)
+            } else {
+                eq(MAC_JUNK_FILES) || (name.starts_with("._") && name.len() > 2)
+            }
+        }
+        "drive_thumbs" => !is_dir && eq(THUMB_FILES),
+        // Fragments récupérés par chkdsk : dossiers FOUND.000 à FOUND.999 à la racine.
+        "drive_chkdsk" => {
+            is_dir
+                && at_root
+                && name.len() == 9
+                && name.is_ascii()
+                && name[..6].eq_ignore_ascii_case("FOUND.")
+                && name[6..].bytes().all(|b| b.is_ascii_digit())
+        }
+        _ => false,
+    })
+}
+
+/// Parcourt une seule fois le disque et répartit les fichiers parasites entre les catégories
+/// demandées. Les dossiers parents ne sont jamais retirés (`keep_parents`).
+pub fn scan_drive_junk(ids: &[&str], drive: &Path, opts: &ScanOptions, ctx: &JobContext) -> AppResult<Vec<PlanCategory>> {
+    let mut found: Vec<Vec<PlanItem>> = ids.iter().map(|_| Vec::new()).collect();
+    let mut inaccessible = 0u64;
+    let mut seen = 0u64;
+    let mut bytes = 0u64;
+    let mut stack: Vec<(PathBuf, u32)> = vec![(drive.to_path_buf(), 0)];
+    while let Some((dir, depth)) = stack.pop() {
+        ctx.check()?;
+        let Ok(rd) = fs::read_dir(&dir) else {
+            inaccessible += 1;
+            continue;
+        };
+        for e in rd.flatten() {
+            let p = e.path();
+            let Ok(m) = fs::symlink_metadata(&p) else {
+                inaccessible += 1;
+                continue;
+            };
+            if is_reparse(&m) || is_excluded(&p, &opts.exclusions) {
+                continue;
+            }
+            let name = e.file_name().to_string_lossy().to_string();
+            let is_dir = m.is_dir();
+            if let Some(k) = junk_kind(ids, &name, is_dir, depth == 0) {
+                if is_protected(&p) {
+                    continue;
+                }
+                let size = if is_dir { dir_size(&p, ctx)?.0 } else { m.len() };
+                bytes += size;
+                found[k].push(PlanItem {
+                    path: p,
+                    size,
+                    modified: modified_secs(&m),
+                    is_dir,
+                    root: drive.to_path_buf(),
+                    marker: None,
+                    keep_parents: true,
+                });
+                continue;
+            }
+            if is_dir && depth < 64 && !DRIVE_SKIP_DIRS.iter().any(|s| s.eq_ignore_ascii_case(&name)) {
+                stack.push((p, depth + 1));
+            }
+        }
+        seen += 1;
+        if seen % 64 == 0 {
+            ctx.progress("scan", found.iter().map(|f| f.len() as u64).sum(), 0, bytes, Some(dir.display().to_string()));
+        }
+    }
+    Ok(ids
+        .iter()
+        .zip(found)
+        .map(|(id, items)| drive_category(id, items, inaccessible))
+        .collect())
 }
 
 /// Taille d'un dossier sans suivre les liens. Retourne (octets, fichiers).
@@ -211,5 +357,6 @@ pub fn scan_projects(t: &CleanTarget, root: &Path, opts: &ScanOptions, ctx: &Job
         skipped_recent: 0,
         skipped_inaccessible: inaccessible,
         force_trash: false,
+        permanent: false,
     })
 }
