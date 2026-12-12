@@ -1,7 +1,7 @@
 ﻿# Compile et publie la version portable de Bizave Cleaner pour Windows.
 #
 #   ./scripts/release.ps1            # compile, assemble, puis publie sur GitHub
-#   ./scripts/release.ps1 -NoPublish # compile et assemble seulement (dossier release/)
+#   ./scripts/release.ps1 -NoPublish # compile et assemble seulement (src-tauri/target/portable-release/)
 #
 # La version vient de src-tauri/tauri.conf.json. La publication pose le tag v<version>,
 # le pousse, puis crée la version GitHub avec le zip portable et SHA256SUMS.txt
@@ -53,8 +53,8 @@ Run npm @('run', 'tauri', 'build', '--', '--no-bundle')
 
 Step 'Assemblage de la version portable'
 # Le dossier portable/ (tests personnels, avec leurs données) n'est jamais touché :
-# tout est assemblé dans release/.
-$out = Join-Path $root 'release'
+# tout est assemblé dans src-tauri/target/portable-release/.
+$out = Join-Path $root 'src-tauri/target/portable-release'
 if (Test-Path $out) {
     # Suppression robuste : un antivirus peut retenir brièvement un fichier.
     for ($i = 0; $i -lt 5 -and (Test-Path $out); $i++) {
